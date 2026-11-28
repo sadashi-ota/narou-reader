@@ -1,0 +1,195 @@
+package io.github.sadashi.narou.reader.feature.episode
+
+import androidx.lifecycle.SavedStateHandle
+import io.github.sadashi.narou.reader.core.model.DownloadProgress
+import io.github.sadashi.narou.reader.core.model.EpisodeDetail
+import io.github.sadashi.narou.reader.core.model.EpisodeUpdateStatus
+import io.github.sadashi.narou.reader.core.model.NovelDetail
+import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingMode
+import io.github.sadashi.narou.reader.core.model.RefreshProgress
+import io.github.sadashi.narou.reader.core.model.SearchResult
+import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
+import io.github.sadashi.narou.reader.usecase.GetEpisodeUseCase
+import io.github.sadashi.narou.reader.usecase.ObserveReadingModeUseCase
+import io.github.sadashi.narou.reader.usecase.UpdateEpisodeFromWebUseCase
+import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
+import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EpisodeViewModelTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun teardown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `updateFromWeb updates episode status to LATEST and supports next episode navigation`() = runTest {
+        val novelRepo = object : NovelRepository {
+            override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult = error("unused")
+            override suspend fun getNovelDetail(ncode: String): NovelDetail = error("unused")
+            override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> = emptyFlow()
+            override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) = Unit
+            override suspend fun getEpisode(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = EpisodeDetail(
+                ncode = ncode,
+                novelTitle = "作品",
+                author = "作者",
+                episodeNumber = episodeNumber,
+                totalEpisodes = 2,
+                episodeTitle = "第${episodeNumber}話",
+                bodyParagraphs = listOf("本文$episodeNumber"),
+                lastUpdatedAt = "2026/11/28 10:00",
+                isFromDatabase = true,
+                updateStatus = EpisodeUpdateStatus.HAS_UPDATE,
+                hasPrevious = episodeNumber > 1,
+                hasNext = episodeNumber < 2,
+            )
+
+            override suspend fun updateEpisodeFromWeb(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = getEpisode(ncode, episodeNumber, totalEpisodesHint, novelTypeHint).copy(
+                bodyParagraphs = listOf("最新本文$episodeNumber"),
+                updateStatus = EpisodeUpdateStatus.LATEST,
+            )
+
+            override fun refreshAllDownloadedNovels(): Flow<RefreshProgress> = emptyFlow()
+        }
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.VERTICAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf(
+                    "ncode" to "n1234ab",
+                    "episodeNumber" to 1,
+                    "totalEpisodes" to 2,
+                    "novelType" to NovelType.SERIALIZED.name,
+                ),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        assertEquals(EpisodeUpdateStatus.HAS_UPDATE, viewModel.uiState.value.episode?.updateStatus)
+        assertEquals(ReadingMode.VERTICAL, viewModel.uiState.value.readingMode)
+
+        viewModel.updateFromWeb()
+        advanceUntilIdle()
+        assertEquals(EpisodeUpdateStatus.LATEST, viewModel.uiState.value.episode?.updateStatus)
+
+        viewModel.onNextEpisode()
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.episodeNumber)
+    }
+
+    @Test
+    fun `loadEpisode when offline and not downloaded shows error and clears episode`() = runTest {
+        val failingNetworkError = RuntimeException("ネットワークに接続できません")
+        val novelRepo = object : NovelRepository {
+            override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult = error("unused")
+            override suspend fun getNovelDetail(ncode: String): NovelDetail = error("unused")
+            override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> = emptyFlow()
+            override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) = Unit
+            override suspend fun getEpisode(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = if (episodeNumber == 1) {
+                EpisodeDetail(
+                    ncode = ncode,
+                    novelTitle = "作品",
+                    author = "作者",
+                    episodeNumber = 1,
+                    totalEpisodes = 2,
+                    episodeTitle = "第1話",
+                    bodyParagraphs = listOf("本文1"),
+                    lastUpdatedAt = "2026/11/28 10:00",
+                    isFromDatabase = true,
+                    updateStatus = EpisodeUpdateStatus.OFFLINE_UNCHECKED,
+                    hasPrevious = false,
+                    hasNext = true,
+                )
+            } else {
+                // 第2話はダウンロード済みでないためオフライン時にネットワークエラー
+                throw failingNetworkError
+            }
+
+            override suspend fun updateEpisodeFromWeb(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = error("unused")
+
+            override fun refreshAllDownloadedNovels(): Flow<RefreshProgress> = emptyFlow()
+        }
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.HORIZONTAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf(
+                    "ncode" to "n1234ab",
+                    "episodeNumber" to 1,
+                    "totalEpisodes" to 2,
+                    "novelType" to NovelType.SERIALIZED.name,
+                ),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        // 第1話が正常に表示されている
+        assertEquals(1, viewModel.uiState.value.episodeNumber)
+        assertEquals("本文1", viewModel.uiState.value.episode?.bodyParagraphs?.firstOrNull())
+
+        // 次へを押すと第2話の取得に失敗する（オフライン）
+        viewModel.onNextEpisode()
+        advanceUntilIdle()
+
+        // エピソードがクリアされ、エラーメッセージが設定されていること
+        assertEquals(null, viewModel.uiState.value.episode)
+        assertEquals(failingNetworkError.message, viewModel.uiState.value.errorMessage)
+        assertEquals(false, viewModel.uiState.value.isLoading)
+    }
+}
