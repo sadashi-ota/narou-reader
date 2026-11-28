@@ -1,0 +1,618 @@
+package io.github.sadashi.narou.reader.feature.detail
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.sadashi.narou.reader.core.model.EpisodeSummary
+import io.github.sadashi.narou.reader.core.model.NovelDetail
+import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.ui.components.ErrorMessageView
+import io.github.sadashi.narou.reader.core.ui.components.LoadingView
+import io.github.sadashi.narou.reader.core.ui.components.WifiConfirmDialog
+
+@Composable
+fun DetailRoute(
+    onBackClick: () -> Unit,
+    onEpisodeClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: DetailViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    DetailScreen(
+        uiState = uiState,
+        onBackClick = onBackClick,
+        onRetry = viewModel::loadDetail,
+        onBookmarkClick = viewModel::onBookmarkClick,
+        onConfirmUnbookmark = viewModel::onConfirmUnbookmark,
+        onDismissUnbookmarkDialog = viewModel::onDismissUnbookmarkDialog,
+        onDownloadClick = viewModel::onDownloadButtonClick,
+        onDownloadAll = viewModel::onDownloadAllSelected,
+        onDownloadRange = viewModel::onDownloadRangeSelected,
+        onDismissDownloadRangeDialog = viewModel::onDismissDownloadRangeDialog,
+        onConfirmNonWifiDownload = viewModel::onConfirmNonWifiDownload,
+        onDismissWifiDialog = viewModel::onDismissWifiDialog,
+        onDeleteClick = viewModel::onDeleteButtonClick,
+        onDeleteAll = viewModel::onDeleteAllEpisodes,
+        onDeleteSelected = viewModel::onDeleteSelectedEpisodes,
+        onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
+        onEpisodeClick = onEpisodeClick,
+        onStatusMessageShown = viewModel::clearStatusMessage,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScreen(
+    uiState: DetailUiState,
+    onBackClick: () -> Unit,
+    onRetry: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onConfirmUnbookmark: () -> Unit,
+    onDismissUnbookmarkDialog: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onDownloadAll: () -> Unit,
+    onDownloadRange: (Int, Int) -> Unit,
+    onDismissDownloadRangeDialog: () -> Unit,
+    onConfirmNonWifiDownload: () -> Unit,
+    onDismissWifiDialog: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onDeleteAll: () -> Unit,
+    onDeleteSelected: (List<Int>) -> Unit,
+    onDismissDeleteDialog: () -> Unit,
+    onEpisodeClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
+    onStatusMessageShown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.statusMessage) {
+        val msg = uiState.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onStatusMessageShown()
+    }
+
+    if (uiState.showUnbookmarkConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissUnbookmarkDialog,
+            title = { Text("ブックマーク解除の確認") },
+            text = {
+                Text("ブックマークを解除すると、ダウンロード済みのエピソードも削除されます。よろしいですか？")
+            },
+            confirmButton = {
+                Button(onClick = onConfirmUnbookmark) {
+                    Text("解除して削除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUnbookmarkDialog) {
+                    Text("キャンセル")
+                }
+            },
+        )
+    }
+
+    val detail = uiState.novelDetail
+    if (uiState.showDownloadRangeDialog && detail != null) {
+        DownloadRangeDialog(
+            totalEpisodes = detail.episodes.size.coerceAtLeast(1),
+            onDownloadAll = onDownloadAll,
+            onDownloadRange = onDownloadRange,
+            onDismiss = onDismissDownloadRangeDialog,
+        )
+    }
+
+    if (uiState.showWifiConfirmDialog) {
+        WifiConfirmDialog(
+            onConfirm = onConfirmNonWifiDownload,
+            onDismiss = onDismissWifiDialog,
+        )
+    }
+
+    if (uiState.showDeleteDialog && detail != null) {
+        DeleteDownloadedDialog(
+            downloadedEpisodes = detail.episodes.filter { it.isDownloaded },
+            onDeleteAll = onDeleteAll,
+            onDeleteSelected = onDeleteSelected,
+            onDismiss = onDismissDeleteDialog,
+        )
+    }
+
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = { Text(detail?.title ?: "作品詳細", maxLines = 1) },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        when {
+            uiState.isLoading && detail == null -> {
+                LoadingView(modifier = Modifier.padding(innerPadding))
+            }
+            uiState.errorMessage != null && detail == null -> {
+                ErrorMessageView(
+                    message = uiState.errorMessage,
+                    onRetry = onRetry,
+                    modifier = Modifier.padding(innerPadding),
+                )
+            }
+            detail != null -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item {
+                        NovelDetailHeader(
+                            detail = detail,
+                            isDownloading = uiState.isDownloading,
+                            downloadProgressText = uiState.downloadProgress?.let {
+                                "ダウンロード中: ${it.completedCount} / ${it.totalCount}"
+                            },
+                            downloadProgressFraction = uiState.downloadProgress?.let {
+                                if (it.totalCount > 0) it.completedCount.toFloat() / it.totalCount else 0f
+                            },
+                            onBookmarkClick = onBookmarkClick,
+                            onDownloadClick = onDownloadClick,
+                            onDeleteClick = onDeleteClick,
+                        )
+                    }
+
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "エピソード一覧 (${detail.episodes.size}話)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    items(
+                        items = detail.episodes,
+                        key = { it.episodeNumber },
+                    ) { episode ->
+                        EpisodeListItem(
+                            episode = episode,
+                            onClick = {
+                                onEpisodeClick(
+                                    detail.ncode,
+                                    episode.episodeNumber,
+                                    detail.episodes.size.coerceAtLeast(detail.episodeCount),
+                                    detail.novelType,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NovelDetailHeader(
+    detail: NovelDetail,
+    isDownloading: Boolean,
+    downloadProgressText: String?,
+    downloadProgressFraction: Float?,
+    onBookmarkClick: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    val hasDownloaded = detail.episodes.any { it.isDownloaded }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = detail.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "作者: ${detail.author}",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AssistChip(onClick = {}, enabled = false, label = { Text(detail.genre) })
+            AssistChip(onClick = {}, enabled = false, label = { Text(detail.novelType.label) })
+            AssistChip(
+                onClick = {},
+                enabled = false,
+                label = { Text(if (detail.isCompleted) "完結済" else "連載中") },
+            )
+            AssistChip(
+                onClick = {},
+                enabled = false,
+                label = { Text("総合評価: ${detail.globalPoint} pt") },
+            )
+            AssistChip(
+                onClick = {},
+                enabled = false,
+                label = { Text("エピソード数: ${detail.episodeCount}話") },
+            )
+        }
+
+        if (detail.lastUpdatedAt.isNotBlank()) {
+            Text(
+                text = "最終更新日: ${detail.lastUpdatedAt}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (detail.isBookmarked) {
+                Button(onClick = onBookmarkClick) {
+                    Icon(Icons.Default.Bookmark, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ブックマーク済み")
+                }
+            } else {
+                OutlinedButton(onClick = onBookmarkClick) {
+                    Icon(Icons.Default.BookmarkBorder, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ブックマーク")
+                }
+            }
+
+            Button(
+                onClick = onDownloadClick,
+                enabled = detail.isBookmarked && !isDownloading,
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("ダウンロード")
+            }
+
+            if (hasDownloaded) {
+                OutlinedButton(
+                    onClick = onDeleteClick,
+                    enabled = !isDownloading,
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ダウンロード削除")
+                }
+            }
+        }
+
+        if (isDownloading && downloadProgressText != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = downloadProgressText,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                LinearProgressIndicator(
+                    progress = { downloadProgressFraction ?: 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        if (detail.synopsis.isNotBlank()) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "あらすじ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = detail.synopsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeListItem(
+    episode: EpisodeSummary,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (!episode.chapterTitle.isNullOrBlank()) {
+                Text(
+                    text = episode.chapterTitle!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${episode.episodeNumber}. ${episode.title}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (episode.hasUpdate) {
+                        SuggestionChip(
+                            onClick = onClick,
+                            label = { Text("更新あり") },
+                        )
+                    }
+                    if (episode.isDownloaded) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "ダウンロード済み",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            if (episode.lastUpdatedAt.isNotBlank()) {
+                Text(
+                    text = "最終更新日: ${episode.lastUpdatedAt}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadRangeDialog(
+    totalEpisodes: Int,
+    onDownloadAll: () -> Unit,
+    onDownloadRange: (Int, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var downloadAll by remember { mutableStateOf(true) }
+    var startInput by remember { mutableStateOf("1") }
+    var endInput by remember { mutableStateOf(totalEpisodes.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("エピソードのダウンロード") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { downloadAll = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = downloadAll, onClick = { downloadAll = true })
+                    Text("全話 (1〜$totalEpisodes 話)")
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { downloadAll = false },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = !downloadAll, onClick = { downloadAll = false })
+                    Text("範囲選択")
+                }
+                if (!downloadAll) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = startInput,
+                            onValueChange = { startInput = it.filter(Char::isDigit) },
+                            label = { Text("開始話") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("〜")
+                        OutlinedTextField(
+                            value = endInput,
+                            onValueChange = { endInput = it.filter(Char::isDigit) },
+                            label = { Text("終了話") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (downloadAll) {
+                        onDownloadAll()
+                    } else {
+                        val s = startInput.toIntOrNull()?.coerceIn(1, totalEpisodes) ?: 1
+                        val e = endInput.toIntOrNull()?.coerceIn(1, totalEpisodes) ?: totalEpisodes
+                        onDownloadRange(s, e)
+                    }
+                },
+            ) {
+                Text("ダウンロード開始")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("キャンセル")
+            }
+        },
+    )
+}
+
+@Composable
+private fun DeleteDownloadedDialog(
+    downloadedEpisodes: List<EpisodeSummary>,
+    onDeleteAll: () -> Unit,
+    onDeleteSelected: (List<Int>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val selectedNumbers = remember { mutableStateListOf<Int>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ダウンロード済みエピソードの削除") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onDeleteAll,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("全話削除 (${downloadedEpisodes.size}話)")
+                }
+                HorizontalDivider()
+                Text(
+                    text = "個別に削除する話数を選択",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    downloadedEpisodes.forEach { ep ->
+                        val checked = ep.episodeNumber in selectedNumbers
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (checked) {
+                                        selectedNumbers.remove(ep.episodeNumber)
+                                    } else {
+                                        selectedNumbers.add(ep.episodeNumber)
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { isChecked ->
+                                    if (isChecked) {
+                                        if (ep.episodeNumber !in selectedNumbers) {
+                                            selectedNumbers.add(ep.episodeNumber)
+                                        }
+                                    } else {
+                                        selectedNumbers.remove(ep.episodeNumber)
+                                    }
+                                },
+                            )
+                            Text(
+                                text = "${ep.episodeNumber}. ${ep.title}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onDeleteSelected(selectedNumbers.toList()) },
+                enabled = selectedNumbers.isNotEmpty(),
+            ) {
+                Text("選択を削除")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("キャンセル")
+            }
+        },
+    )
+}

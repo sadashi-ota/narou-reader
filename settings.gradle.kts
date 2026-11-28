@@ -1,25 +1,48 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("androidx.*")
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google()
+        google {
+            content {
+                includeGroupByRegex("androidx.*")
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
         mavenCentral()
-        jcenter() // Warning: this repository is going to shut down soon
     }
 }
-rootProject.name = "narou-reader"
+
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
+rootProject.name = "NarouReader"
+
 include(":app")
-
-val featuresDir = File("features")
-
-include(":core", ":resource")
-project(":core").projectDir = File(featuresDir, "core")
-project(":resource").projectDir = File(featuresDir, "resource")
-
-val novelModuleDir = File(featuresDir, "novel")
-
-include(":novel_di", ":novel_domain", ":novel_ui", ":novel_infra", ":novel_usecase")
-project(":novel_di").projectDir = File(novelModuleDir, "novel_di")
-project(":novel_domain").projectDir = File(novelModuleDir, "novel_domain")
-project(":novel_ui").projectDir = File(novelModuleDir, "novel_ui")
-project(":novel_infra").projectDir = File(novelModuleDir, "novel_infra")
-project(":novel_usecase").projectDir = File(novelModuleDir, "novel_usecase")
+include(":core:model")
+include(":core:common")
+include(":core:network")
+include(":core:database")
+include(":core:datastore")
+include(":core:data")
+include(":core:ui")
+include(":usecase")
+include(":feature:search")
+include(":feature:bookmark")
+include(":feature:settings")
+include(":feature:detail")
+include(":feature:episode")
