@@ -142,7 +142,6 @@ class EpisodeViewModel @Inject constructor(
             _uiState.update {
                 it.copy(statusMessage = "ダウンロード済みエピソードを削除しました")
             }
-            loadEpisode(current.episodeNumber)
         }
     }
 

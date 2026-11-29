@@ -3,7 +3,6 @@ package io.github.sadashi.narou.reader.feature.detail
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -123,11 +122,11 @@ fun DetailScreen(
     onStatusMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackBarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        snackBarHostState.showSnackbar(msg)
         onStatusMessageShown()
     }
 
@@ -189,7 +188,7 @@ fun DetailScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackBarHostState) },
     ) { innerPadding ->
         when {
             uiState.isLoading && detail == null -> {
@@ -257,7 +256,6 @@ fun DetailScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NovelDetailHeader(
     detail: NovelDetail,
@@ -287,7 +285,6 @@ private fun NovelDetailHeader(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             AssistChip(onClick = {}, enabled = false, label = { Text(detail.genre) })
-            AssistChip(onClick = {}, enabled = false, label = { Text(detail.novelType.label) })
             AssistChip(
                 onClick = {},
                 enabled = false,
@@ -296,12 +293,7 @@ private fun NovelDetailHeader(
             AssistChip(
                 onClick = {},
                 enabled = false,
-                label = { Text("総合評価: ${detail.globalPoint} pt") },
-            )
-            AssistChip(
-                onClick = {},
-                enabled = false,
-                label = { Text("エピソード数: ${detail.episodeCount}話") },
+                label = { Text("全${detail.episodeCount}話") },
             )
         }
 
@@ -418,7 +410,7 @@ private fun EpisodeListItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${episode.episodeNumber}. ${episode.title}",
+                    text = episode.title,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )
