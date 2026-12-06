@@ -223,7 +223,9 @@ class EpisodeViewModel @Inject constructor(
     }
 
     fun onPreviousEpisode() {
-        val current = _uiState.value.episode ?: return
+        val currentState = _uiState.value
+        if (currentState.isLoading) return
+        val current = currentState.episode ?: return
         if (current.hasPrevious) {
             saveReadingBookmark()
             loadEpisode(current.episodeNumber - 1)
@@ -231,10 +233,38 @@ class EpisodeViewModel @Inject constructor(
     }
 
     fun onNextEpisode() {
-        val current = _uiState.value.episode ?: return
+        val currentState = _uiState.value
+        if (currentState.isLoading) return
+        val current = currentState.episode ?: return
         if (current.hasNext) {
             saveReadingBookmark()
             loadEpisode(current.episodeNumber + 1)
+        }
+    }
+
+    fun onDeleteAndNextEpisode() {
+        val currentState = _uiState.value
+        if (currentState.isLoading) return
+        val current = currentState.episode ?: return
+        if (!current.isFromDatabase || !current.hasNext) return
+        saveReadingBookmark()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            runCatching {
+                deleteDownloadedEpisodesUseCase(ncode, listOf(current.episodeNumber))
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(statusMessage = "ダウンロード済みエピソードを削除しました")
+                }
+                loadEpisode(current.episodeNumber + 1)
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = error.message ?: "削除に失敗しました",
+                    )
+                }
+            }
         }
     }
 

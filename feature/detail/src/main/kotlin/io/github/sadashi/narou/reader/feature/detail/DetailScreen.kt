@@ -1,5 +1,6 @@
 package io.github.sadashi.narou.reader.feature.detail
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,7 +30,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,9 +47,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +71,7 @@ import io.github.sadashi.narou.reader.core.model.NovelType
 import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.ui.components.ErrorMessageView
 import io.github.sadashi.narou.reader.core.ui.components.LoadingView
+import io.github.sadashi.narou.reader.core.ui.components.NarouTopAppBar
 import io.github.sadashi.narou.reader.core.ui.components.WifiConfirmDialog
 
 @Composable
@@ -184,8 +188,14 @@ fun DetailScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = { Text(detail?.title ?: "作品詳細", maxLines = 1) },
+            NarouTopAppBar(
+                title = {
+                    Text(
+                        text = detail?.title ?: "作品詳細",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
@@ -207,14 +217,18 @@ fun DetailScreen(
                 )
             }
             detail != null -> {
+                val chapterSections = remember(detail.episodes) {
+                    groupEpisodesByChapter(detail.episodes)
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item {
+                    item(key = "detail_header") {
                         NovelDetailHeader(
                             detail = detail,
                             readingBookmark = if (detail.isBookmarked) uiState.readingBookmark else null,
@@ -239,8 +253,8 @@ fun DetailScreen(
                         )
                     }
 
-                    item {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    item(key = "episode_list_title") {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                         Text(
                             text = "エピソード一覧 (${detail.episodes.size}話)",
                             style = MaterialTheme.typography.titleMedium,
@@ -248,30 +262,44 @@ fun DetailScreen(
                         )
                     }
 
-                    items(
-                        items = detail.episodes,
-                        key = { it.episodeNumber },
-                    ) { episode ->
-                        val isReadingBookmarked = detail.isBookmarked &&
-                            uiState.readingBookmark?.episodeNumber == episode.episodeNumber
-                        EpisodeListItem(
-                            episode = episode,
-                            isReadingBookmarked = isReadingBookmarked,
-                            onClick = {
-                                onEpisodeClick(
-                                    detail.ncode,
-                                    episode.episodeNumber,
-                                    detail.episodes.size.coerceAtLeast(detail.episodeCount),
-                                    detail.novelType,
-                                )
-                            },
-                        )
+                    chapterSections.forEachIndexed { sectionIndex, section ->
+                        if (!section.chapterTitle.isNullOrBlank()) {
+                            stickyHeader(
+                                key = "chapter_${sectionIndex}_${section.chapterTitle}",
+                                contentType = "chapter_header",
+                            ) {
+                                ChapterStickyHeader(title = section.chapterTitle)
+                            }
+                        }
+
+                        items(
+                            items = section.episodes,
+                            key = { it.episodeNumber },
+                            contentType = { "episode_item" },
+                        ) { episode ->
+                            val isReadingBookmarked = detail.isBookmarked &&
+                                uiState.readingBookmark?.episodeNumber == episode.episodeNumber
+                            EpisodeListItem(
+                                episode = episode,
+                                isReadingBookmarked = isReadingBookmarked,
+                                onClick = {
+                                    onEpisodeClick(
+                                        detail.ncode,
+                                        episode.episodeNumber,
+                                        detail.episodes.size.coerceAtLeast(detail.episodeCount),
+                                        detail.novelType,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private const val SYNOPSIS_COLLAPSED_MAX_LINES = 3
 
 @Composable
 private fun NovelDetailHeader(
@@ -286,34 +314,31 @@ private fun NovelDetailHeader(
     onContinueReadingClick: (Int) -> Unit,
 ) {
     val hasDownloaded = detail.episodes.any { it.isDownloaded }
+    val compactButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = detail.title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = "作者: ${detail.author}",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
 
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            AssistChip(onClick = {}, enabled = false, label = { Text(detail.genre) })
-            AssistChip(
-                onClick = {},
-                enabled = false,
-                label = { Text(if (detail.isCompleted) "完結済" else "連載中") },
-            )
-            AssistChip(
-                onClick = {},
-                enabled = false,
-                label = { Text("全${detail.episodeCount}話") },
-            )
+            NovelMetadataTag(text = detail.genre)
+            NovelMetadataTag(text = if (detail.isCompleted) "完結済" else "連載中")
+            NovelMetadataTag(text = "全${detail.episodeCount}話")
         }
 
         if (detail.lastUpdatedAt.isNotBlank()) {
@@ -326,18 +351,32 @@ private fun NovelDetailHeader(
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (detail.isBookmarked) {
-                Button(onClick = onBookmarkClick) {
-                    Icon(Icons.Default.Bookmark, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
+                Button(
+                    onClick = onBookmarkClick,
+                    contentPadding = compactButtonPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bookmark,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text("ブックマーク済み")
                 }
             } else {
-                OutlinedButton(onClick = onBookmarkClick) {
-                    Icon(Icons.Default.BookmarkBorder, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = onBookmarkClick,
+                    contentPadding = compactButtonPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text("ブックマーク")
                 }
             }
@@ -345,9 +384,14 @@ private fun NovelDetailHeader(
             Button(
                 onClick = onDownloadClick,
                 enabled = detail.isBookmarked && !isDownloading,
+                contentPadding = compactButtonPadding,
             ) {
-                Icon(Icons.Default.Download, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
                 Text("ダウンロード")
             }
 
@@ -355,9 +399,14 @@ private fun NovelDetailHeader(
                 OutlinedButton(
                     onClick = onDeleteClick,
                     enabled = !isDownloading,
+                    contentPadding = compactButtonPadding,
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text("ダウンロード削除")
                 }
             }
@@ -367,8 +416,13 @@ private fun NovelDetailHeader(
             Button(
                 onClick = { onContinueReadingClick(readingBookmark.episodeNumber) },
                 modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Icon(Icons.Default.Bookmarks, contentDescription = null)
+                Icon(
+                    imageVector = Icons.Default.Bookmarks,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
                 Spacer(Modifier.width(6.dp))
                 Text("続きから読む（第${readingBookmark.episodeNumber}話）")
             }
@@ -388,24 +442,138 @@ private fun NovelDetailHeader(
         }
 
         if (detail.synopsis.isNotBlank()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+            ExpandableSynopsisCard(
+                ncode = detail.ncode,
+                synopsis = detail.synopsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NovelMetadataTag(text: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun ExpandableSynopsisCard(
+    ncode: String,
+    synopsis: String,
+    modifier: Modifier = Modifier,
+) {
+    var isExpanded by remember(ncode) { mutableStateOf(false) }
+    var hasOverflow by remember(ncode, synopsis) { mutableStateOf(false) }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "あらすじ",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = synopsis,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (isExpanded) Int.MAX_VALUE else SYNOPSIS_COLLAPSED_MAX_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!isExpanded) {
+                        hasOverflow = result.hasVisualOverflow
+                    }
+                },
+            )
+            if (hasOverflow || isExpanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     Text(
-                        text = "あらすじ",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = if (isExpanded) "閉じる" else "もっと見る",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = detail.synopsis,
-                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .clickable { isExpanded = !isExpanded }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
             }
+        }
+    }
+}
+
+internal data class EpisodeChapterSection(
+    val chapterTitle: String?,
+    val episodes: List<EpisodeSummary>,
+)
+
+internal fun groupEpisodesByChapter(
+    episodes: List<EpisodeSummary>,
+): List<EpisodeChapterSection> {
+    if (episodes.isEmpty()) return emptyList()
+    val sections = mutableListOf<EpisodeChapterSection>()
+    var currentTitle = episodes.first().chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+    var currentGroup = mutableListOf<EpisodeSummary>()
+
+    for (episode in episodes) {
+        val normalizedTitle = episode.chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+        if (currentGroup.isNotEmpty() && normalizedTitle != currentTitle) {
+            sections += EpisodeChapterSection(currentTitle, currentGroup)
+            currentTitle = normalizedTitle
+            currentGroup = mutableListOf()
+        }
+        currentGroup += episode
+    }
+    if (currentGroup.isNotEmpty()) {
+        sections += EpisodeChapterSection(currentTitle, currentGroup)
+    }
+    return sections
+}
+
+@Composable
+private fun ChapterStickyHeader(title: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }
@@ -425,16 +593,9 @@ private fun EpisodeListItem(
         ),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (!episode.chapterTitle.isNullOrBlank()) {
-                Text(
-                    text = episode.chapterTitle!!,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

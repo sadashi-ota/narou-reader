@@ -1,17 +1,24 @@
 package io.github.sadashi.narou.reader.core.ui.reader
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -209,6 +216,11 @@ fun VerticalTextPager(
     onPreviousEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
     modifier: Modifier = Modifier,
+    isFromDatabase: Boolean = false,
+    onDeleteAndNextEpisode: () -> Unit = {},
+    isHeaderVisible: Boolean = false,
+    onToggleHeader: () -> Unit = {},
+    onPageScrollStarted: () -> Unit = {},
     fontSize: TextUnit = 17.sp,
     initialParagraphIndex: Int = 0,
     initialCharOffset: Int = 0,
@@ -237,8 +249,10 @@ fun VerticalTextPager(
             val fontSizePx = with(density) { fontSize.toPx() }
             val cellHeight = fontSizePx * 1.22f
             val columnStep = fontSizePx * 1.75f
+            val bottomBarReservedPx = with(density) { 48.dp.toPx() }
             val availableWidth = with(density) { maxWidth.toPx() }
-            val availableHeight = with(density) { maxHeight.toPx() }
+            val availableHeight = (with(density) { maxHeight.toPx() } - bottomBarReservedPx)
+                .coerceAtLeast(cellHeight)
 
             // Reserve space for one hanging punctuation glyph at column bottom
             val charsPerColumn = floor((availableHeight - fontSizePx * 0.6f) / cellHeight)
@@ -277,6 +291,15 @@ fun VerticalTextPager(
                     }
             }
 
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.isScrollInProgress }
+                    .collect { isScrolling ->
+                        if (isScrolling) {
+                            onPageScrollStarted()
+                        }
+                    }
+            }
+
             Column(modifier = Modifier.fillMaxSize()) {
                 // reverseLayout = true orders page 0 at the right and advances right -> left
                 HorizontalPager(
@@ -288,13 +311,21 @@ fun VerticalTextPager(
                         .pointerInput(pages.size) {
                             detectTapGestures { offset ->
                                 val third = size.width / 3f
-                                if (offset.x < third && pagerState.currentPage < pages.lastIndex) {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                when {
+                                    offset.x < third && pagerState.currentPage < pages.lastIndex -> {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                        }
                                     }
-                                } else if (offset.x > third * 2f && pagerState.currentPage > 0) {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+
+                                    offset.x > third * 2f && pagerState.currentPage > 0 -> {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                        }
+                                    }
+
+                                    offset.x in third..(third * 2f) -> {
+                                        onToggleHeader()
                                     }
                                 }
                             }
@@ -322,8 +353,24 @@ fun VerticalTextPager(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (pagerState.currentPage == pages.lastIndex && hasNextEpisode) {
-                        Button(onClick = onNextEpisode) {
-                            Text("次へ")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                onClick = onNextEpisode,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("次へ", maxLines = 1)
+                            }
+                            if (isFromDatabase) {
+                                OutlinedButton(
+                                    onClick = onDeleteAndNextEpisode,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Text("DBから削除して次へ", maxLines = 1)
+                                }
+                            }
                         }
                     } else {
                         Text(
@@ -333,15 +380,35 @@ fun VerticalTextPager(
                         )
                     }
 
-                    Text(
-                        text = "${pagerState.currentPage + 1} / ${pages.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clickable(onClick = onToggleHeader)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${pages.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(
+                            imageVector = if (isHeaderVisible) {
+                                Icons.Default.KeyboardArrowUp
+                            } else {
+                                Icons.Default.KeyboardArrowDown
+                            },
+                            contentDescription = if (isHeaderVisible) "ヘッダーを閉じる" else "ヘッダーを開く",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
 
                     if (pagerState.currentPage == pages.lastIndex && hasPreviousEpisode) {
-                        OutlinedButton(onClick = onPreviousEpisode) {
-                            Text("前へ")
+                        OutlinedButton(
+                            onClick = onPreviousEpisode,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("前へ", maxLines = 1)
                         }
                     } else {
                         Text(

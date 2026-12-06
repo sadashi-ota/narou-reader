@@ -357,11 +357,112 @@ class EpisodeViewModelTest {
         assertNull(bookmarkRepo.savedBookmark)
     }
 
-    private fun createSimpleNovelRepo(): NovelRepository = object : NovelRepository {
+    @Test
+    fun `onDeleteAndNextEpisode deletes current episode and loads next episode when saved in DB`() = runTest {
+        val deletedCalls = mutableListOf<Pair<String, List<Int>?>>()
+        val novelRepo = createSimpleNovelRepo(
+            isFromDatabase = true,
+            onDelete = { ncode, episodes -> deletedCalls += ncode to episodes },
+        )
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.HORIZONTAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+        val bookmarkRepo = FakeEpisodeBookmarkRepository()
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf(
+                    "ncode" to "n1234ab",
+                    "episodeNumber" to 1,
+                    "totalEpisodes" to 3,
+                    "novelType" to NovelType.SERIALIZED.name,
+                ),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        viewModel.onDeleteAndNextEpisode()
+        advanceUntilIdle()
+
+        assertEquals(listOf("n1234ab" to listOf(1)), deletedCalls)
+        assertEquals(2, viewModel.uiState.value.episodeNumber)
+        assertEquals(2, viewModel.uiState.value.episode?.episodeNumber)
+        assertEquals("ダウンロード済みエピソードを削除しました", viewModel.uiState.value.statusMessage)
+    }
+
+    @Test
+    fun `onDeleteAndNextEpisode does nothing when episode is not from DB or has no next episode`() = runTest {
+        val deletedCalls = mutableListOf<Pair<String, List<Int>?>>()
+        val onlineOnlyRepo = createSimpleNovelRepo(
+            isFromDatabase = false,
+            onDelete = { ncode, episodes -> deletedCalls += ncode to episodes },
+        )
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.HORIZONTAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+
+        val onlineViewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf("ncode" to "n1234ab", "episodeNumber" to 1, "totalEpisodes" to 3),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(onlineOnlyRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(onlineOnlyRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(onlineOnlyRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(FakeEpisodeBookmarkRepository()),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(FakeEpisodeBookmarkRepository()),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        onlineViewModel.onDeleteAndNextEpisode()
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, List<Int>?>>(), deletedCalls)
+        assertEquals(1, onlineViewModel.uiState.value.episodeNumber)
+
+        val lastEpisodeRepo = createSimpleNovelRepo(
+            isFromDatabase = true,
+            onDelete = { ncode, episodes -> deletedCalls += ncode to episodes },
+        )
+        val lastEpisodeViewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf("ncode" to "n1234ab", "episodeNumber" to 3, "totalEpisodes" to 3),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(lastEpisodeRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(lastEpisodeRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(lastEpisodeRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(FakeEpisodeBookmarkRepository()),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(FakeEpisodeBookmarkRepository()),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        lastEpisodeViewModel.onDeleteAndNextEpisode()
+        advanceUntilIdle()
+        assertEquals(emptyList<Pair<String, List<Int>?>>(), deletedCalls)
+        assertEquals(3, lastEpisodeViewModel.uiState.value.episodeNumber)
+    }
+
+    private fun createSimpleNovelRepo(
+        isFromDatabase: Boolean = true,
+        onDelete: (String, List<Int>?) -> Unit = { _, _ -> },
+    ): NovelRepository = object : NovelRepository {
         override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult = error("unused")
         override suspend fun getNovelDetail(ncode: String): NovelDetail = error("unused")
         override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> = emptyFlow()
-        override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) = Unit
+        override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) {
+            onDelete(ncode, episodeNumbers)
+        }
         override suspend fun getEpisode(
             ncode: String,
             episodeNumber: Int,
@@ -376,7 +477,7 @@ class EpisodeViewModelTest {
             episodeTitle = "第${episodeNumber}話",
             bodyParagraphs = listOf("本文$episodeNumber"),
             lastUpdatedAt = "2026/11/28 10:00",
-            isFromDatabase = true,
+            isFromDatabase = isFromDatabase,
             updateStatus = EpisodeUpdateStatus.LATEST,
             hasPrevious = episodeNumber > 1,
             hasNext = episodeNumber < 3,
