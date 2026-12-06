@@ -5,6 +5,7 @@ import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.core.model.RefreshProgress
 import io.github.sadashi.narou.reader.core.model.SearchResult
@@ -40,10 +41,18 @@ interface BookmarkRepository {
     fun observeBookmarkedNovels(): Flow<List<NovelSummary>>
     fun observeIsBookmarked(ncode: String): Flow<Boolean>
     fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>>
+    fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?>
     suspend fun isBookmarked(ncode: String): Boolean
     suspend fun hasDownloadedEpisodes(ncode: String): Boolean
     suspend fun bookmarkNovel(novelDetail: NovelDetail)
     suspend fun unbookmarkNovel(ncode: String)
+    suspend fun getReadingBookmark(ncode: String): ReadingBookmark?
+    suspend fun saveReadingBookmark(
+        ncode: String,
+        episodeNumber: Int,
+        paragraphIndex: Int,
+        charOffset: Int,
+    )
 }
 
 interface SettingsRepository {

@@ -48,6 +48,26 @@ data class DownloadedEpisodeEntity(
     val downloadedAt: Long,
 )
 
+@Entity(
+    tableName = "reading_bookmarks",
+    foreignKeys = [
+        ForeignKey(
+            entity = NovelEntity::class,
+            parentColumns = ["ncode"],
+            childColumns = ["ncode"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class ReadingBookmarkEntity(
+    @PrimaryKey
+    val ncode: String,
+    val episodeNumber: Int,
+    val paragraphIndex: Int,
+    val charOffset: Int,
+    val updatedAt: Long,
+)
+
 class NarouTypeConverters {
     @TypeConverter
     fun fromNovelType(type: NovelType): String = type.name

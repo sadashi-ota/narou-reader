@@ -16,8 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -47,11 +49,15 @@ data class VerticalGlyph(
     val text: String,
     val style: GlyphStyle,
     val isHanging: Boolean = false,
+    val paragraphIndex: Int = 0,
+    val charOffset: Int = 0,
 )
 
 data class VerticalPage(
     /** Ordered from rightmost column (index 0) to leftmost column. */
     val columns: List<List<VerticalGlyph>>,
+    val startParagraphIndex: Int = 0,
+    val startCharOffset: Int = 0,
 )
 
 object VerticalTextPaginator {
@@ -93,12 +99,22 @@ object VerticalTextPaginator {
         val safeColsPerPage = columnsPerPage.coerceAtLeast(1)
 
         val allColumns = mutableListOf<List<VerticalGlyph>>()
+        val allColumnStarts = mutableListOf<Pair<Int, Int>>()
 
-        for (paragraph in paragraphs) {
+        fun flushColumn(col: List<VerticalGlyph>) {
+            if (col.isNotEmpty()) {
+                allColumns.add(col)
+                val first = col.first()
+                allColumnStarts.add(first.paragraphIndex to first.charOffset)
+            }
+        }
+
+        for ((paragraphIndex, paragraph) in paragraphs.withIndex()) {
             if (paragraph.isEmpty()) {
                 // Avoid placing a blank spacer column at the very start of the book
                 if (allColumns.isNotEmpty()) {
                     allColumns.add(emptyList())
+                    allColumnStarts.add(paragraphIndex to 0)
                 }
                 continue
             }
@@ -107,7 +123,12 @@ object VerticalTextPaginator {
             var index = 0
             while (index < paragraph.length) {
                 val ch = paragraph[index]
-                val glyph = VerticalGlyph(text = ch.toString(), style = classifyGlyph(ch))
+                val glyph = VerticalGlyph(
+                    text = ch.toString(),
+                    style = classifyGlyph(ch),
+                    paragraphIndex = paragraphIndex,
+                    charOffset = index,
+                )
 
                 if (currentCol.size < safeCharsPerCol) {
                     currentCol.add(glyph)
@@ -116,25 +137,23 @@ object VerticalTextPaginator {
                     if (ch in punctuationChars) {
                         // Hanging punctuation at the bottom of the column
                         currentCol.add(glyph.copy(isHanging = true))
-                        allColumns.add(currentCol)
+                        flushColumn(currentCol)
                         currentCol = mutableListOf()
                         index++
                     } else if (ch in lineStartProhibited && currentCol.size >= 2) {
                         // Push last glyph to next column (追い出し禁則)
                         val pushed = currentCol.removeAt(currentCol.lastIndex)
-                        allColumns.add(currentCol)
+                        flushColumn(currentCol)
                         currentCol = mutableListOf(pushed, glyph)
                         index++
                     } else {
-                        allColumns.add(currentCol)
+                        flushColumn(currentCol)
                         currentCol = mutableListOf(glyph)
                         index++
                     }
                 }
             }
-            if (currentCol.isNotEmpty()) {
-                allColumns.add(currentCol)
-            }
+            flushColumn(currentCol)
         }
 
         if (allColumns.isEmpty()) {
@@ -146,15 +165,39 @@ object VerticalTextPaginator {
         while (colIdx < allColumns.size) {
             val end = (colIdx + safeColsPerPage).coerceAtMost(allColumns.size)
             val slice = allColumns.subList(colIdx, end)
-            // Skip trailing/leading empty columns at page start
-            val trimmedSlice = if (slice.all { it.isEmpty() }) emptyList() else slice
-            if (trimmedSlice.isNotEmpty()) {
-                pages += VerticalPage(trimmedSlice)
+            // Skip pages that consist solely of blank spacer columns
+            if (!slice.all { it.isEmpty() }) {
+                val (startParagraph, startChar) = allColumnStarts[colIdx]
+                pages += VerticalPage(
+                    columns = slice,
+                    startParagraphIndex = startParagraph,
+                    startCharOffset = startChar,
+                )
             }
             colIdx = end
         }
 
         return pages.ifEmpty { listOf(VerticalPage(emptyList())) }
+    }
+
+    fun findPageIndex(
+        pages: List<VerticalPage>,
+        paragraphIndex: Int,
+        charOffset: Int,
+    ): Int {
+        if (pages.isEmpty()) return 0
+        var targetPage = 0
+        for (i in pages.indices) {
+            val page = pages[i]
+            val isAtOrBeforeTarget = page.startParagraphIndex < paragraphIndex ||
+                (page.startParagraphIndex == paragraphIndex && page.startCharOffset <= charOffset)
+            if (isAtOrBeforeTarget) {
+                targetPage = i
+            } else {
+                break
+            }
+        }
+        return targetPage
     }
 }
 
@@ -167,6 +210,9 @@ fun VerticalTextPager(
     onNextEpisode: () -> Unit,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 17.sp,
+    initialParagraphIndex: Int = 0,
+    initialCharOffset: Int = 0,
+    onPagePositionChanged: (paragraphIndex: Int, charOffset: Int) -> Unit = { _, _ -> },
 ) {
     val textColor = MaterialTheme.colorScheme.onBackground
     val textMeasurer = rememberTextMeasurer()
@@ -210,7 +256,26 @@ fun VerticalTextPager(
                 )
             }
 
-            val pagerState = rememberPagerState(pageCount = { pages.size })
+            val initialPage = remember(pages, initialParagraphIndex, initialCharOffset) {
+                VerticalTextPaginator.findPageIndex(
+                    pages = pages,
+                    paragraphIndex = initialParagraphIndex,
+                    charOffset = initialCharOffset,
+                )
+            }
+
+            val pagerState = rememberPagerState(
+                initialPage = initialPage,
+                pageCount = { pages.size },
+            )
+
+            LaunchedEffect(pagerState, pages) {
+                snapshotFlow { pagerState.currentPage }
+                    .collect { pageIndex ->
+                        val page = pages.getOrNull(pageIndex) ?: return@collect
+                        onPagePositionChanged(page.startParagraphIndex, page.startCharOffset)
+                    }
+            }
 
             Column(modifier = Modifier.fillMaxSize()) {
                 // reverseLayout = true orders page 0 at the right and advances right -> left

@@ -2,13 +2,17 @@ package io.github.sadashi.narou.reader.core.data
 
 import dagger.Binds
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import io.github.sadashi.narou.reader.core.common.ApplicationScope
 import io.github.sadashi.narou.reader.core.common.DispatcherProvider
 import io.github.sadashi.narou.reader.core.common.NetworkMonitor
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
 import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
 @Module
@@ -33,4 +37,12 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    companion object {
+        @Provides
+        @Singleton
+        @ApplicationScope
+        fun provideApplicationScope(dispatcherProvider: DispatcherProvider): CoroutineScope =
+            CoroutineScope(SupervisorJob() + dispatcherProvider.io)
+    }
 }

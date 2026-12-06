@@ -52,3 +52,18 @@ interface DownloadedEpisodeDao {
     @Query("DELETE FROM downloaded_episodes WHERE ncode = :ncode")
     suspend fun deleteAllEpisodes(ncode: String)
 }
+
+@Dao
+interface ReadingBookmarkDao {
+    @Query("SELECT * FROM reading_bookmarks WHERE ncode = :ncode")
+    fun observeReadingBookmark(ncode: String): Flow<ReadingBookmarkEntity?>
+
+    @Query("SELECT * FROM reading_bookmarks WHERE ncode = :ncode")
+    suspend fun getReadingBookmark(ncode: String): ReadingBookmarkEntity?
+
+    @Upsert
+    suspend fun upsertReadingBookmark(bookmark: ReadingBookmarkEntity)
+
+    @Query("DELETE FROM reading_bookmarks WHERE ncode = :ncode")
+    suspend fun deleteReadingBookmark(ncode: String)
+}

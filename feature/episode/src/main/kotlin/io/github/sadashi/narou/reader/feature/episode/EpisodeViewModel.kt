@@ -4,13 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.sadashi.narou.reader.core.common.ApplicationScope
 import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.NovelType
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.GetEpisodeUseCase
+import io.github.sadashi.narou.reader.usecase.GetReadingBookmarkUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveReadingModeUseCase
+import io.github.sadashi.narou.reader.usecase.SaveReadingBookmarkUseCase
 import io.github.sadashi.narou.reader.usecase.UpdateEpisodeFromWebUseCase
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +29,9 @@ data class EpisodeUiState(
     val novelTypeHint: NovelType = NovelType.SERIALIZED,
     val episode: EpisodeDetail? = null,
     val readingMode: ReadingMode = ReadingMode.HORIZONTAL,
+    val initialParagraphIndex: Int = 0,
+    val initialCharOffset: Int = 0,
+    val restoreGeneration: Int = 0,
     val isLoading: Boolean = true,
     val isUpdating: Boolean = false,
     val errorMessage: String? = null,
@@ -37,8 +44,17 @@ class EpisodeViewModel @Inject constructor(
     private val getEpisodeUseCase: GetEpisodeUseCase,
     private val updateEpisodeFromWebUseCase: UpdateEpisodeFromWebUseCase,
     private val deleteDownloadedEpisodesUseCase: DeleteDownloadedEpisodesUseCase,
+    private val getReadingBookmarkUseCase: GetReadingBookmarkUseCase,
+    private val saveReadingBookmarkUseCase: SaveReadingBookmarkUseCase,
+    @param:ApplicationScope private val saveScope: CoroutineScope,
     observeReadingModeUseCase: ObserveReadingModeUseCase,
 ) : ViewModel() {
+
+    private data class SavedPosition(
+        val episodeNumber: Int,
+        val paragraphIndex: Int,
+        val charOffset: Int,
+    )
 
     private val ncode: String = checkNotNull(savedStateHandle["ncode"])
     private val initialEpisodeNumber: Int = savedStateHandle["episodeNumber"] ?: 1
@@ -46,6 +62,11 @@ class EpisodeViewModel @Inject constructor(
     private val novelTypeHint: NovelType = savedStateHandle.get<String>("novelType")
         ?.let { name -> NovelType.entries.firstOrNull { it.name == name } }
         ?: NovelType.SERIALIZED
+    private val restoreBookmarkOnInitialLoad: Boolean = savedStateHandle["restoreBookmark"] ?: false
+
+    private var currentParagraphIndex: Int = 0
+    private var currentCharOffset: Int = 0
+    private var lastSavedPosition: SavedPosition? = null
 
     private val _uiState = MutableStateFlow(
         EpisodeUiState(
@@ -63,10 +84,16 @@ class EpisodeViewModel @Inject constructor(
                 _uiState.update { it.copy(readingMode = mode) }
             }
         }
-        loadEpisode(initialEpisodeNumber)
+        loadEpisode(
+            episodeNumber = initialEpisodeNumber,
+            shouldRestoreBookmark = restoreBookmarkOnInitialLoad,
+        )
     }
 
-    fun loadEpisode(episodeNumber: Int = _uiState.value.episodeNumber) {
+    fun loadEpisode(
+        episodeNumber: Int = _uiState.value.episodeNumber,
+        shouldRestoreBookmark: Boolean = false,
+    ) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -76,17 +103,37 @@ class EpisodeViewModel @Inject constructor(
                 )
             }
             runCatching {
-                getEpisodeUseCase(
+                val bookmark = if (shouldRestoreBookmark) {
+                    getReadingBookmarkUseCase(ncode)
+                } else {
+                    null
+                }
+                val detail = getEpisodeUseCase(
                     ncode = ncode,
                     episodeNumber = episodeNumber,
                     totalEpisodesHint = totalEpisodesHint,
                     novelTypeHint = novelTypeHint,
                 )
-            }.onSuccess { detail ->
+                detail to bookmark
+            }.onSuccess { (detail, bookmark) ->
+                val (initParagraph, initChar) = if (
+                    shouldRestoreBookmark &&
+                    bookmark != null &&
+                    bookmark.episodeNumber == detail.episodeNumber
+                ) {
+                    bookmark.paragraphIndex.coerceAtLeast(0) to bookmark.charOffset.coerceAtLeast(0)
+                } else {
+                    0 to 0
+                }
+                currentParagraphIndex = initParagraph
+                currentCharOffset = initChar
                 _uiState.update {
                     it.copy(
                         episode = detail,
                         episodeNumber = detail.episodeNumber,
+                        initialParagraphIndex = initParagraph,
+                        initialCharOffset = initChar,
+                        restoreGeneration = it.restoreGeneration + 1,
                         isLoading = false,
                         errorMessage = null,
                     )
@@ -145,9 +192,40 @@ class EpisodeViewModel @Inject constructor(
         }
     }
 
+    fun updateReadingPosition(paragraphIndex: Int, charOffset: Int) {
+        currentParagraphIndex = paragraphIndex.coerceAtLeast(0)
+        currentCharOffset = charOffset.coerceAtLeast(0)
+    }
+
+    fun saveReadingBookmark() {
+        val loadedEpisode = _uiState.value.episode ?: return
+        val position = SavedPosition(
+            episodeNumber = loadedEpisode.episodeNumber,
+            paragraphIndex = currentParagraphIndex,
+            charOffset = currentCharOffset,
+        )
+        if (lastSavedPosition == position) return
+        lastSavedPosition = position
+        saveScope.launch {
+            runCatching {
+                saveReadingBookmarkUseCase(
+                    ncode = ncode,
+                    episodeNumber = position.episodeNumber,
+                    paragraphIndex = position.paragraphIndex,
+                    charOffset = position.charOffset,
+                )
+            }.onFailure {
+                if (lastSavedPosition == position) {
+                    lastSavedPosition = null
+                }
+            }
+        }
+    }
+
     fun onPreviousEpisode() {
         val current = _uiState.value.episode ?: return
         if (current.hasPrevious) {
+            saveReadingBookmark()
             loadEpisode(current.episodeNumber - 1)
         }
     }
@@ -155,11 +233,17 @@ class EpisodeViewModel @Inject constructor(
     fun onNextEpisode() {
         val current = _uiState.value.episode ?: return
         if (current.hasNext) {
+            saveReadingBookmark()
             loadEpisode(current.episodeNumber + 1)
         }
     }
 
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    override fun onCleared() {
+        saveReadingBookmark()
+        super.onCleared()
     }
 }

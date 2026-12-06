@@ -3,6 +3,7 @@ package io.github.sadashi.narou.reader.usecase
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ private class FakeBookmarkRepository(
     override fun observeBookmarkedNovels(): Flow<List<NovelSummary>> = MutableStateFlow(emptyList())
     override fun observeIsBookmarked(ncode: String): Flow<Boolean> = MutableStateFlow(bookmarked)
     override fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>> = MutableStateFlow(emptySet())
+    override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = MutableStateFlow(null)
     override suspend fun isBookmarked(ncode: String): Boolean = bookmarked
     override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = hasDownloads
     override suspend fun bookmarkNovel(novelDetail: NovelDetail) {
@@ -44,4 +46,12 @@ private class FakeBookmarkRepository(
         bookmarked = false
         hasDownloads = false
     }
+
+    override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? = null
+    override suspend fun saveReadingBookmark(
+        ncode: String,
+        episodeNumber: Int,
+        paragraphIndex: Int,
+        charOffset: Int,
+    ) = Unit
 }

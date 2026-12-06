@@ -3,8 +3,10 @@ package io.github.sadashi.narou.reader.usecase
 import io.github.sadashi.narou.reader.core.model.DownloadProgress
 import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.core.model.RefreshProgress
+import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
 import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
@@ -74,4 +76,29 @@ class SetReadingModeUseCase @Inject constructor(
     private val settingsRepository: SettingsRepository,
 ) {
     suspend operator fun invoke(mode: ReadingMode) = settingsRepository.setReadingMode(mode)
+}
+
+class GetReadingBookmarkUseCase @Inject constructor(
+    private val bookmarkRepository: BookmarkRepository,
+) {
+    suspend operator fun invoke(ncode: String): ReadingBookmark? =
+        bookmarkRepository.getReadingBookmark(ncode)
+}
+
+class SaveReadingBookmarkUseCase @Inject constructor(
+    private val bookmarkRepository: BookmarkRepository,
+) {
+    suspend operator fun invoke(
+        ncode: String,
+        episodeNumber: Int,
+        paragraphIndex: Int,
+        charOffset: Int,
+    ) {
+        bookmarkRepository.saveReadingBookmark(
+            ncode = ncode,
+            episodeNumber = episodeNumber,
+            paragraphIndex = paragraphIndex,
+            charOffset = charOffset,
+        )
+    }
 }

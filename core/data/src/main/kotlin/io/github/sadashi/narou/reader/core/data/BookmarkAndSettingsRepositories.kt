@@ -4,9 +4,12 @@ import io.github.sadashi.narou.reader.core.common.NcodeNormalizer
 import io.github.sadashi.narou.reader.core.database.DownloadedEpisodeDao
 import io.github.sadashi.narou.reader.core.database.NovelDao
 import io.github.sadashi.narou.reader.core.database.NovelEntity
+import io.github.sadashi.narou.reader.core.database.ReadingBookmarkDao
+import io.github.sadashi.narou.reader.core.database.ReadingBookmarkEntity
 import io.github.sadashi.narou.reader.core.datastore.UserPreferencesDataSource
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
@@ -19,6 +22,7 @@ import javax.inject.Singleton
 class BookmarkRepositoryImpl @Inject constructor(
     private val novelDao: NovelDao,
     private val episodeDao: DownloadedEpisodeDao,
+    private val readingBookmarkDao: ReadingBookmarkDao,
 ) : BookmarkRepository {
 
     override fun observeBookmarkedNovels(): Flow<List<NovelSummary>> =
@@ -33,6 +37,10 @@ class BookmarkRepositoryImpl @Inject constructor(
         episodeDao.observeEpisodes(NcodeNormalizer.normalize(ncode)).map { list ->
             list.map { it.episodeNumber }.toSet()
         }
+
+    override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> =
+        readingBookmarkDao.observeReadingBookmark(NcodeNormalizer.normalize(ncode))
+            .map { it?.toModel() }
 
     override suspend fun isBookmarked(ncode: String): Boolean =
         novelDao.getNovel(NcodeNormalizer.normalize(ncode)) != null
@@ -62,8 +70,31 @@ class BookmarkRepositoryImpl @Inject constructor(
 
     override suspend fun unbookmarkNovel(ncode: String) {
         val normalized = NcodeNormalizer.normalize(ncode)
+        readingBookmarkDao.deleteReadingBookmark(normalized)
         episodeDao.deleteAllEpisodes(normalized)
         novelDao.deleteNovel(normalized)
+    }
+
+    override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? =
+        readingBookmarkDao.getReadingBookmark(NcodeNormalizer.normalize(ncode))?.toModel()
+
+    override suspend fun saveReadingBookmark(
+        ncode: String,
+        episodeNumber: Int,
+        paragraphIndex: Int,
+        charOffset: Int,
+    ) {
+        val normalized = NcodeNormalizer.normalize(ncode)
+        if (novelDao.getNovel(normalized) == null) return
+        readingBookmarkDao.upsertReadingBookmark(
+            ReadingBookmarkEntity(
+                ncode = normalized,
+                episodeNumber = episodeNumber.coerceAtLeast(1),
+                paragraphIndex = paragraphIndex.coerceAtLeast(0),
+                charOffset = charOffset.coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
     }
 }
 
@@ -89,4 +120,12 @@ internal fun NovelEntity.toSummary(): NovelSummary = NovelSummary(
     synopsis = synopsis,
     globalPoint = globalPoint,
     episodeCount = episodeCount,
+)
+
+internal fun ReadingBookmarkEntity.toModel(): ReadingBookmark = ReadingBookmark(
+    ncode = ncode,
+    episodeNumber = episodeNumber,
+    paragraphIndex = paragraphIndex,
+    charOffset = charOffset,
+    updatedAt = updatedAt,
 )

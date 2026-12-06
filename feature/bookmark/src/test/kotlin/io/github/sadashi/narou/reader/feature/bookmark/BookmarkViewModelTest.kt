@@ -3,6 +3,7 @@ package io.github.sadashi.narou.reader.feature.bookmark
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.usecase.ObserveBookmarksUseCase
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import kotlinx.coroutines.Dispatchers
@@ -49,10 +50,18 @@ class BookmarkViewModelTest {
             override fun observeBookmarkedNovels(): Flow<List<NovelSummary>> = novelsFlow
             override fun observeIsBookmarked(ncode: String): Flow<Boolean> = emptyFlow()
             override fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>> = emptyFlow()
+            override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = emptyFlow()
             override suspend fun isBookmarked(ncode: String): Boolean = true
             override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = false
             override suspend fun bookmarkNovel(novelDetail: NovelDetail) = Unit
             override suspend fun unbookmarkNovel(ncode: String) = Unit
+            override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? = null
+            override suspend fun saveReadingBookmark(
+                ncode: String,
+                episodeNumber: Int,
+                paragraphIndex: Int,
+                charOffset: Int,
+            ) = Unit
         }
 
         val viewModel = BookmarkViewModel(ObserveBookmarksUseCase(repo))

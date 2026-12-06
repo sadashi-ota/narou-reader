@@ -5,14 +5,19 @@ import io.github.sadashi.narou.reader.core.model.DownloadProgress
 import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.EpisodeUpdateStatus
 import io.github.sadashi.narou.reader.core.model.NovelDetail
+import io.github.sadashi.narou.reader.core.model.NovelSummary
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.core.model.RefreshProgress
 import io.github.sadashi.narou.reader.core.model.SearchResult
 import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.GetEpisodeUseCase
+import io.github.sadashi.narou.reader.usecase.GetReadingBookmarkUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveReadingModeUseCase
+import io.github.sadashi.narou.reader.usecase.SaveReadingBookmarkUseCase
 import io.github.sadashi.narou.reader.usecase.UpdateEpisodeFromWebUseCase
+import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
 import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +32,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -88,6 +94,7 @@ class EpisodeViewModelTest {
             override suspend fun setReadingMode(mode: ReadingMode) = Unit
         }
 
+        val bookmarkRepo = FakeEpisodeBookmarkRepository()
         val viewModel = EpisodeViewModel(
             savedStateHandle = SavedStateHandle(
                 mapOf(
@@ -100,6 +107,9 @@ class EpisodeViewModelTest {
             getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
             updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
             deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
             observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
         )
         advanceUntilIdle()
@@ -163,6 +173,7 @@ class EpisodeViewModelTest {
             override suspend fun setReadingMode(mode: ReadingMode) = Unit
         }
 
+        val bookmarkRepo = FakeEpisodeBookmarkRepository()
         val viewModel = EpisodeViewModel(
             savedStateHandle = SavedStateHandle(
                 mapOf(
@@ -175,6 +186,9 @@ class EpisodeViewModelTest {
             getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
             updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
             deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
             observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
         )
         advanceUntilIdle()
@@ -191,5 +205,221 @@ class EpisodeViewModelTest {
         assertEquals(null, viewModel.uiState.value.episode)
         assertEquals(failingNetworkError.message, viewModel.uiState.value.errorMessage)
         assertEquals(false, viewModel.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `restoreBookmark restores initial position and saveReadingBookmark persists updated position`() = runTest {
+        val novelRepo = createSimpleNovelRepo()
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.VERTICAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+        val bookmarkRepo = FakeEpisodeBookmarkRepository(
+            savedBookmark = ReadingBookmark(
+                ncode = "n1234ab",
+                episodeNumber = 2,
+                paragraphIndex = 7,
+                charOffset = 15,
+            ),
+        )
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf(
+                    "ncode" to "n1234ab",
+                    "episodeNumber" to 2,
+                    "totalEpisodes" to 3,
+                    "novelType" to NovelType.SERIALIZED.name,
+                    "restoreBookmark" to true,
+                ),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        assertEquals(7, viewModel.uiState.value.initialParagraphIndex)
+        assertEquals(15, viewModel.uiState.value.initialCharOffset)
+
+        viewModel.updateReadingPosition(paragraphIndex = 12, charOffset = 30)
+        viewModel.saveReadingBookmark()
+        advanceUntilIdle()
+
+        assertEquals(2, bookmarkRepo.savedBookmark?.episodeNumber)
+        assertEquals(12, bookmarkRepo.savedBookmark?.paragraphIndex)
+        assertEquals(30, bookmarkRepo.savedBookmark?.charOffset)
+
+        // Switching to next episode resets initial position to 0, 0
+        viewModel.onNextEpisode()
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.episodeNumber)
+        assertEquals(0, viewModel.uiState.value.initialParagraphIndex)
+        assertEquals(0, viewModel.uiState.value.initialCharOffset)
+
+        viewModel.updateReadingPosition(paragraphIndex = 4, charOffset = 8)
+        viewModel.saveReadingBookmark()
+        advanceUntilIdle()
+        assertEquals(3, bookmarkRepo.savedBookmark?.episodeNumber)
+        assertEquals(4, bookmarkRepo.savedBookmark?.paragraphIndex)
+        assertEquals(8, bookmarkRepo.savedBookmark?.charOffset)
+    }
+
+    @Test
+    fun `when restoreBookmark is false initial position stays at 0 even if bookmark exists`() = runTest {
+        val novelRepo = createSimpleNovelRepo()
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.HORIZONTAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+        val bookmarkRepo = FakeEpisodeBookmarkRepository(
+            savedBookmark = ReadingBookmark(
+                ncode = "n1234ab",
+                episodeNumber = 2,
+                paragraphIndex = 7,
+                charOffset = 15,
+            ),
+        )
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf(
+                    "ncode" to "n1234ab",
+                    "episodeNumber" to 2,
+                    "totalEpisodes" to 3,
+                    "novelType" to NovelType.SERIALIZED.name,
+                    "restoreBookmark" to false,
+                ),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(novelRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(novelRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(novelRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.initialParagraphIndex)
+        assertEquals(0, viewModel.uiState.value.initialCharOffset)
+    }
+
+    @Test
+    fun `saveReadingBookmark does nothing when episode failed to load`() = runTest {
+        val failingRepo = object : NovelRepository {
+            override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult = error("unused")
+            override suspend fun getNovelDetail(ncode: String): NovelDetail = error("unused")
+            override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> = emptyFlow()
+            override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) = Unit
+            override suspend fun getEpisode(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = throw RuntimeException("network error")
+
+            override suspend fun updateEpisodeFromWeb(
+                ncode: String,
+                episodeNumber: Int,
+                totalEpisodesHint: Int?,
+                novelTypeHint: NovelType?,
+            ): EpisodeDetail = error("unused")
+
+            override fun refreshAllDownloadedNovels(): Flow<RefreshProgress> = emptyFlow()
+        }
+        val settingsRepo = object : SettingsRepository {
+            override fun observeReadingMode(): Flow<ReadingMode> = MutableStateFlow(ReadingMode.HORIZONTAL)
+            override suspend fun setReadingMode(mode: ReadingMode) = Unit
+        }
+        val bookmarkRepo = FakeEpisodeBookmarkRepository()
+
+        val viewModel = EpisodeViewModel(
+            savedStateHandle = SavedStateHandle(
+                mapOf("ncode" to "n1234ab", "episodeNumber" to 1, "totalEpisodes" to 2),
+            ),
+            getEpisodeUseCase = GetEpisodeUseCase(failingRepo),
+            updateEpisodeFromWebUseCase = UpdateEpisodeFromWebUseCase(failingRepo),
+            deleteDownloadedEpisodesUseCase = DeleteDownloadedEpisodesUseCase(failingRepo),
+            getReadingBookmarkUseCase = GetReadingBookmarkUseCase(bookmarkRepo),
+            saveReadingBookmarkUseCase = SaveReadingBookmarkUseCase(bookmarkRepo),
+            saveScope = this,
+            observeReadingModeUseCase = ObserveReadingModeUseCase(settingsRepo),
+        )
+        advanceUntilIdle()
+
+        viewModel.saveReadingBookmark()
+        advanceUntilIdle()
+        assertNull(bookmarkRepo.savedBookmark)
+    }
+
+    private fun createSimpleNovelRepo(): NovelRepository = object : NovelRepository {
+        override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult = error("unused")
+        override suspend fun getNovelDetail(ncode: String): NovelDetail = error("unused")
+        override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> = emptyFlow()
+        override suspend fun deleteDownloadedEpisodes(ncode: String, episodeNumbers: List<Int>?) = Unit
+        override suspend fun getEpisode(
+            ncode: String,
+            episodeNumber: Int,
+            totalEpisodesHint: Int?,
+            novelTypeHint: NovelType?,
+        ): EpisodeDetail = EpisodeDetail(
+            ncode = ncode,
+            novelTitle = "作品",
+            author = "作者",
+            episodeNumber = episodeNumber,
+            totalEpisodes = 3,
+            episodeTitle = "第${episodeNumber}話",
+            bodyParagraphs = listOf("本文$episodeNumber"),
+            lastUpdatedAt = "2026/11/28 10:00",
+            isFromDatabase = true,
+            updateStatus = EpisodeUpdateStatus.LATEST,
+            hasPrevious = episodeNumber > 1,
+            hasNext = episodeNumber < 3,
+        )
+
+        override suspend fun updateEpisodeFromWeb(
+            ncode: String,
+            episodeNumber: Int,
+            totalEpisodesHint: Int?,
+            novelTypeHint: NovelType?,
+        ): EpisodeDetail = error("unused")
+
+        override fun refreshAllDownloadedNovels(): Flow<RefreshProgress> = emptyFlow()
+    }
+}
+
+private class FakeEpisodeBookmarkRepository(
+    var savedBookmark: ReadingBookmark? = null,
+) : BookmarkRepository {
+    override fun observeBookmarkedNovels(): Flow<List<NovelSummary>> = emptyFlow()
+    override fun observeIsBookmarked(ncode: String): Flow<Boolean> = MutableStateFlow(true)
+    override fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>> = emptyFlow()
+    override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = MutableStateFlow(savedBookmark)
+    override suspend fun isBookmarked(ncode: String): Boolean = true
+    override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = false
+    override suspend fun bookmarkNovel(novelDetail: NovelDetail) = Unit
+    override suspend fun unbookmarkNovel(ncode: String) {
+        savedBookmark = null
+    }
+
+    override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? = savedBookmark
+
+    override suspend fun saveReadingBookmark(
+        ncode: String,
+        episodeNumber: Int,
+        paragraphIndex: Int,
+        charOffset: Int,
+    ) {
+        savedBookmark = ReadingBookmark(
+            ncode = ncode,
+            episodeNumber = episodeNumber,
+            paragraphIndex = paragraphIndex,
+            charOffset = charOffset,
+        )
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -64,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sadashi.narou.reader.core.model.EpisodeSummary
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.ui.components.ErrorMessageView
 import io.github.sadashi.narou.reader.core.ui.components.LoadingView
 import io.github.sadashi.narou.reader.core.ui.components.WifiConfirmDialog
@@ -72,6 +74,7 @@ import io.github.sadashi.narou.reader.core.ui.components.WifiConfirmDialog
 fun DetailRoute(
     onBackClick: () -> Unit,
     onEpisodeClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
+    onContinueReadingClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DetailViewModel = hiltViewModel(),
 ) {
@@ -94,6 +97,7 @@ fun DetailRoute(
         onDeleteSelected = viewModel::onDeleteSelectedEpisodes,
         onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
         onEpisodeClick = onEpisodeClick,
+        onContinueReadingClick = onContinueReadingClick,
         onStatusMessageShown = viewModel::clearStatusMessage,
         modifier = modifier,
     )
@@ -119,6 +123,7 @@ fun DetailScreen(
     onDeleteSelected: (List<Int>) -> Unit,
     onDismissDeleteDialog: () -> Unit,
     onEpisodeClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
+    onContinueReadingClick: (ncode: String, episodeNumber: Int, totalEpisodes: Int, novelType: NovelType) -> Unit,
     onStatusMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -212,6 +217,7 @@ fun DetailScreen(
                     item {
                         NovelDetailHeader(
                             detail = detail,
+                            readingBookmark = if (detail.isBookmarked) uiState.readingBookmark else null,
                             isDownloading = uiState.isDownloading,
                             downloadProgressText = uiState.downloadProgress?.let {
                                 "ダウンロード中: ${it.completedCount} / ${it.totalCount}"
@@ -222,6 +228,14 @@ fun DetailScreen(
                             onBookmarkClick = onBookmarkClick,
                             onDownloadClick = onDownloadClick,
                             onDeleteClick = onDeleteClick,
+                            onContinueReadingClick = { episodeNumber ->
+                                onContinueReadingClick(
+                                    detail.ncode,
+                                    episodeNumber,
+                                    detail.episodes.size.coerceAtLeast(detail.episodeCount),
+                                    detail.novelType,
+                                )
+                            },
                         )
                     }
 
@@ -238,8 +252,11 @@ fun DetailScreen(
                         items = detail.episodes,
                         key = { it.episodeNumber },
                     ) { episode ->
+                        val isReadingBookmarked = detail.isBookmarked &&
+                            uiState.readingBookmark?.episodeNumber == episode.episodeNumber
                         EpisodeListItem(
                             episode = episode,
+                            isReadingBookmarked = isReadingBookmarked,
                             onClick = {
                                 onEpisodeClick(
                                     detail.ncode,
@@ -259,12 +276,14 @@ fun DetailScreen(
 @Composable
 private fun NovelDetailHeader(
     detail: NovelDetail,
+    readingBookmark: ReadingBookmark?,
     isDownloading: Boolean,
     downloadProgressText: String?,
     downloadProgressFraction: Float?,
     onBookmarkClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onContinueReadingClick: (Int) -> Unit,
 ) {
     val hasDownloaded = detail.episodes.any { it.isDownloaded }
 
@@ -344,6 +363,17 @@ private fun NovelDetailHeader(
             }
         }
 
+        if (readingBookmark != null) {
+            Button(
+                onClick = { onContinueReadingClick(readingBookmark.episodeNumber) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.Bookmarks, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("続きから読む（第${readingBookmark.episodeNumber}話）")
+            }
+        }
+
         if (isDownloading && downloadProgressText != null) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -383,6 +413,7 @@ private fun NovelDetailHeader(
 @Composable
 private fun EpisodeListItem(
     episode: EpisodeSummary,
+    isReadingBookmarked: Boolean,
     onClick: () -> Unit,
 ) {
     Card(
@@ -418,6 +449,13 @@ private fun EpisodeListItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (isReadingBookmarked) {
+                        Icon(
+                            imageVector = Icons.Default.Bookmarks,
+                            contentDescription = "しおり",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                     if (episode.hasUpdate) {
                         SuggestionChip(
                             onClick = onClick,

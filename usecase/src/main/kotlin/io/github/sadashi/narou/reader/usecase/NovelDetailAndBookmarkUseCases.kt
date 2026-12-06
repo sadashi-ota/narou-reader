@@ -2,6 +2,7 @@ package io.github.sadashi.narou.reader.usecase
 
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,9 @@ class ObserveNovelLocalStatusUseCase @Inject constructor(
 
     fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>> =
         bookmarkRepository.observeDownloadedEpisodeNumbers(ncode)
+
+    fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> =
+        bookmarkRepository.observeReadingBookmark(ncode)
 }
 
 class ToggleBookmarkUseCase @Inject constructor(

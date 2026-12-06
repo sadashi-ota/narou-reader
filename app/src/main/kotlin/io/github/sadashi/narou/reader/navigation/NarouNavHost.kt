@@ -48,6 +48,7 @@ sealed interface NarouRoute {
         val episodeNumber: Int,
         val totalEpisodes: Int,
         val novelType: String,
+        val restoreBookmark: Boolean = false,
     ) : NarouRoute
 }
 
@@ -142,6 +143,18 @@ fun NarouNavHost(
                                 episodeNumber = episodeNumber,
                                 totalEpisodes = totalEpisodes,
                                 novelType = novelType.name,
+                                restoreBookmark = false,
+                            ),
+                        )
+                    },
+                    onContinueReadingClick = { ncode, episodeNumber, totalEpisodes, novelType ->
+                        navController.navigate(
+                            NarouRoute.Episode(
+                                ncode = ncode,
+                                episodeNumber = episodeNumber,
+                                totalEpisodes = totalEpisodes,
+                                novelType = novelType.name,
+                                restoreBookmark = true,
                             ),
                         )
                     },
