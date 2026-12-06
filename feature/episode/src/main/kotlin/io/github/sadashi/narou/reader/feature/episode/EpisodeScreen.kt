@@ -32,16 +32,27 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.EpisodeUpdateStatus
 import io.github.sadashi.narou.reader.core.model.ReadingMode
@@ -56,9 +67,23 @@ fun EpisodeRoute(
     viewModel: EpisodeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.saveReadingBookmark()
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.saveReadingBookmark()
+        }
+    }
+
     EpisodeScreen(
         uiState = uiState,
-        onBackClick = onBackClick,
+        onBackClick = {
+            viewModel.saveReadingBookmark()
+            onBackClick()
+        },
         onRetry = { viewModel.loadEpisode() },
         onUpdateClick = viewModel::updateFromWeb,
         onDeleteClick = {
@@ -67,6 +92,7 @@ fun EpisodeRoute(
         },
         onPreviousEpisode = viewModel::onPreviousEpisode,
         onNextEpisode = viewModel::onNextEpisode,
+        onPositionChanged = viewModel::updateReadingPosition,
         onStatusMessageShown = viewModel::clearStatusMessage,
         modifier = modifier,
     )
@@ -82,6 +108,7 @@ fun EpisodeScreen(
     onDeleteClick: () -> Unit,
     onPreviousEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
+    onPositionChanged: (paragraphIndex: Int, charOffset: Int) -> Unit,
     onStatusMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -144,42 +171,36 @@ fun EpisodeScreen(
                     )
                     HorizontalDivider()
 
-                    when (uiState.readingMode) {
-                        ReadingMode.HORIZONTAL -> {
-                            HorizontalEpisodeBody(
-                                episode = episode,
-                                onPreviousEpisode = onPreviousEpisode,
-                                onNextEpisode = onNextEpisode,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        ReadingMode.VERTICAL -> {
-                            val combinedParagraphs = remember(episode) {
-                                buildList {
-                                    if (episode.prefaceParagraphs.isNotEmpty()) {
-                                        addAll(episode.prefaceParagraphs)
-                                        add("")
-                                        add("―――")
-                                        add("")
-                                    }
-                                    addAll(episode.bodyParagraphs)
-                                    if (episode.afterwordParagraphs.isNotEmpty()) {
-                                        add("")
-                                        add("―――")
-                                        add("")
-                                        addAll(episode.afterwordParagraphs)
-                                    }
-                                }
+                    key(episode.episodeNumber, uiState.readingMode, uiState.restoreGeneration) {
+                        when (uiState.readingMode) {
+                            ReadingMode.HORIZONTAL -> {
+                                HorizontalEpisodeBody(
+                                    episode = episode,
+                                    initialParagraphIndex = uiState.initialParagraphIndex,
+                                    initialCharOffset = uiState.initialCharOffset,
+                                    onPositionChanged = onPositionChanged,
+                                    onPreviousEpisode = onPreviousEpisode,
+                                    onNextEpisode = onNextEpisode,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                            VerticalTextPager(
-                                paragraphs = combinedParagraphs,
-                                hasPreviousEpisode = episode.hasPrevious,
-                                hasNextEpisode = episode.hasNext,
-                                onPreviousEpisode = onPreviousEpisode,
-                                onNextEpisode = onNextEpisode,
-                                modifier = Modifier.weight(1f),
-                            )
+
+                            ReadingMode.VERTICAL -> {
+                                val combinedParagraphs = remember(episode) {
+                                    EpisodeParagraphMapper.buildCombinedParagraphs(episode)
+                                }
+                                VerticalTextPager(
+                                    paragraphs = combinedParagraphs,
+                                    hasPreviousEpisode = episode.hasPrevious,
+                                    hasNextEpisode = episode.hasNext,
+                                    onPreviousEpisode = onPreviousEpisode,
+                                    onNextEpisode = onNextEpisode,
+                                    initialParagraphIndex = uiState.initialParagraphIndex,
+                                    initialCharOffset = uiState.initialCharOffset,
+                                    onPagePositionChanged = onPositionChanged,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -243,13 +264,62 @@ private fun EpisodeMetaHeader(
 @Composable
 private fun HorizontalEpisodeBody(
     episode: EpisodeDetail,
+    initialParagraphIndex: Int,
+    initialCharOffset: Int,
+    onPositionChanged: (paragraphIndex: Int, charOffset: Int) -> Unit,
     onPreviousEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(episode.episodeNumber) {
-        listState.scrollToItem(0)
+    val initialItemIndex = remember(episode, initialParagraphIndex) {
+        EpisodeParagraphMapper.paragraphIndexToHorizontalItemIndex(episode, initialParagraphIndex)
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIndex)
+    val paragraphTextLayouts = remember(episode.episodeNumber) {
+        mutableStateMapOf<Int, TextLayoutResult>()
+    }
+
+    val bodyStartIndex = if (episode.prefaceParagraphs.isNotEmpty()) {
+        episode.prefaceParagraphs.size + 3
+    } else {
+        0
+    }
+    val afterwordStartIndex = bodyStartIndex + episode.bodyParagraphs.size + 3
+
+    LaunchedEffect(episode.episodeNumber, initialParagraphIndex, initialCharOffset) {
+        if (initialCharOffset > 0 && EpisodeParagraphMapper.isTextParagraph(episode, initialParagraphIndex)) {
+            val layoutResult = withTimeoutOrNull(500L) {
+                snapshotFlow { paragraphTextLayouts[initialParagraphIndex] }
+                    .filterNotNull()
+                    .first()
+            }
+            if (layoutResult != null) {
+                val safeOffset = initialCharOffset.coerceIn(0, layoutResult.layoutInput.text.length)
+                val line = layoutResult.getLineForOffset(safeOffset)
+                val lineTop = layoutResult.getLineTop(line).toInt().coerceAtLeast(0)
+                if (lineTop > 0) {
+                    listState.scrollToItem(initialItemIndex, lineTop)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(listState, episode) {
+        snapshotFlow {
+            val firstIdx = listState.firstVisibleItemIndex
+            val firstOffset = listState.firstVisibleItemScrollOffset
+            val paraIdx = EpisodeParagraphMapper.horizontalItemIndexToParagraphIndex(episode, firstIdx)
+            val layout = paragraphTextLayouts[paraIdx]
+            val charOff = if (layout != null && firstOffset > 0) {
+                layout.getOffsetForPosition(Offset(0f, firstOffset.toFloat()))
+                    .coerceIn(0, layout.layoutInput.text.length)
+            } else {
+                0
+            }
+            paraIdx to charOff
+        }.collect { (paraIdx, charOff) ->
+            onPositionChanged(paraIdx, charOff)
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -263,11 +333,12 @@ private fun HorizontalEpisodeBody(
                 itemsIndexed(
                     items = episode.prefaceParagraphs,
                     key = { index, _ -> "preface_$index" },
-                ) { _, line ->
+                ) { index, line ->
                     Text(
                         text = line.ifEmpty { " " },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onTextLayout = { paragraphTextLayouts[index] = it },
                     )
                 }
                 item(key = "preface_divider") {
@@ -278,13 +349,14 @@ private fun HorizontalEpisodeBody(
             itemsIndexed(
                 items = episode.bodyParagraphs,
                 key = { index, _ -> "body_$index" },
-            ) { _, line ->
+            ) { index, line ->
                 Text(
                     text = line.ifEmpty { " " },
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 17.sp,
                         lineHeight = 28.sp,
                     ),
+                    onTextLayout = { paragraphTextLayouts[bodyStartIndex + index] = it },
                 )
             }
 
@@ -295,11 +367,12 @@ private fun HorizontalEpisodeBody(
                 itemsIndexed(
                     items = episode.afterwordParagraphs,
                     key = { index, _ -> "afterword_$index" },
-                ) { _, line ->
+                ) { index, line ->
                     Text(
                         text = line.ifEmpty { " " },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onTextLayout = { paragraphTextLayouts[afterwordStartIndex + index] = it },
                     )
                 }
             }

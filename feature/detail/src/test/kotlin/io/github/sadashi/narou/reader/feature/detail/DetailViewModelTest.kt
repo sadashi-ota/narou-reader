@@ -8,6 +8,7 @@ import io.github.sadashi.narou.reader.core.model.EpisodeSummary
 import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelSummary
 import io.github.sadashi.narou.reader.core.model.NovelType
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.model.RefreshProgress
 import io.github.sadashi.narou.reader.core.model.SearchResult
 import io.github.sadashi.narou.reader.usecase.CheckWifiConnectionUseCase
@@ -30,7 +31,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,10 +56,14 @@ class DetailViewModelTest {
     fun `unbookmarking with downloaded episodes asks for confirmation and deletes on confirm`() = runTest {
         val isBookmarkedFlow = MutableStateFlow(true)
         val downloadedFlow = MutableStateFlow(setOf(1))
+        val readingBookmarkFlow = MutableStateFlow<ReadingBookmark?>(
+            ReadingBookmark(ncode = "n1234ab", episodeNumber = 2, paragraphIndex = 4, charOffset = 10),
+        )
         val bookmarkRepo = object : BookmarkRepository {
             override fun observeBookmarkedNovels(): Flow<List<NovelSummary>> = emptyFlow()
             override fun observeIsBookmarked(ncode: String): Flow<Boolean> = isBookmarkedFlow
             override fun observeDownloadedEpisodeNumbers(ncode: String): Flow<Set<Int>> = downloadedFlow
+            override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = readingBookmarkFlow
             override suspend fun isBookmarked(ncode: String): Boolean = isBookmarkedFlow.value
             override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = downloadedFlow.value.isNotEmpty()
             override suspend fun bookmarkNovel(novelDetail: NovelDetail) {
@@ -66,6 +73,17 @@ class DetailViewModelTest {
             override suspend fun unbookmarkNovel(ncode: String) {
                 isBookmarkedFlow.value = false
                 downloadedFlow.value = emptySet()
+                readingBookmarkFlow.value = null
+            }
+
+            override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? = readingBookmarkFlow.value
+            override suspend fun saveReadingBookmark(
+                ncode: String,
+                episodeNumber: Int,
+                paragraphIndex: Int,
+                charOffset: Int,
+            ) {
+                readingBookmarkFlow.value = ReadingBookmark(ncode, episodeNumber, paragraphIndex, charOffset)
             }
         }
         val novelRepo = object : NovelRepository {
@@ -113,6 +131,8 @@ class DetailViewModelTest {
         )
         advanceUntilIdle()
 
+        assertEquals(2, viewModel.uiState.value.readingBookmark?.episodeNumber)
+
         viewModel.onBookmarkClick()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.showUnbookmarkConfirmDialog)
@@ -121,5 +141,6 @@ class DetailViewModelTest {
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.showUnbookmarkConfirmDialog)
         assertFalse(viewModel.uiState.value.novelDetail!!.isBookmarked)
+        assertNull(viewModel.uiState.value.readingBookmark)
     }
 }

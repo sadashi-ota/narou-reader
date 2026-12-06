@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.sadashi.narou.reader.core.model.DownloadProgress
 import io.github.sadashi.narou.reader.core.model.NovelDetail
+import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.usecase.CheckWifiConnectionUseCase
 import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.DownloadEpisodesUseCase
@@ -24,6 +25,7 @@ import javax.inject.Inject
 data class DetailUiState(
     val ncode: String = "",
     val novelDetail: NovelDetail? = null,
+    val readingBookmark: ReadingBookmark? = null,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val showUnbookmarkConfirmDialog: Boolean = false,
@@ -62,25 +64,32 @@ class DetailViewModel @Inject constructor(
             combine(
                 observeNovelLocalStatusUseCase.observeIsBookmarked(ncode),
                 observeNovelLocalStatusUseCase.observeDownloadedEpisodeNumbers(ncode),
-            ) { isBookmarked, downloadedNumbers ->
-                isBookmarked to downloadedNumbers
-            }.collect { (isBookmarked, downloadedNumbers) ->
+                observeNovelLocalStatusUseCase.observeReadingBookmark(ncode),
+            ) { isBookmarked, downloadedNumbers, readingBookmark ->
+                Triple(isBookmarked, downloadedNumbers, readingBookmark)
+            }.collect { (isBookmarked, downloadedNumbers, readingBookmark) ->
                 _uiState.update { state ->
-                    val detail = state.novelDetail ?: return@update state
-                    val updatedEpisodes = detail.episodes.map { ep ->
-                        val isDl = ep.episodeNumber in downloadedNumbers
-                        ep.copy(
-                            isDownloaded = isDl,
-                            hasUpdate = if (isDl) ep.hasUpdate else false,
+                    val effectiveReadingBookmark = if (isBookmarked) readingBookmark else null
+                    val detail = state.novelDetail
+                    if (detail == null) {
+                        state.copy(readingBookmark = effectiveReadingBookmark)
+                    } else {
+                        val updatedEpisodes = detail.episodes.map { ep ->
+                            val isDl = ep.episodeNumber in downloadedNumbers
+                            ep.copy(
+                                isDownloaded = isDl,
+                                hasUpdate = if (isDl) ep.hasUpdate else false,
+                            )
+                        }
+                        state.copy(
+                            readingBookmark = effectiveReadingBookmark,
+                            novelDetail = detail.copy(
+                                isBookmarked = isBookmarked,
+                                downloadedEpisodeCount = downloadedNumbers.size,
+                                episodes = updatedEpisodes,
+                            ),
                         )
                     }
-                    state.copy(
-                        novelDetail = detail.copy(
-                            isBookmarked = isBookmarked,
-                            downloadedEpisodeCount = downloadedNumbers.size,
-                            episodes = updatedEpisodes,
-                        ),
-                    )
                 }
             }
         }
