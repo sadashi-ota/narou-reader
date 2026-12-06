@@ -11,7 +11,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sadashi.narou.reader.core.ui.components.LoadingView
+import io.github.sadashi.narou.reader.core.ui.components.NarouTopAppBar
 import io.github.sadashi.narou.reader.core.ui.components.NovelSummaryCard
 
 @Composable
@@ -46,7 +46,7 @@ fun BookmarkScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(title = { Text("ブックマーク") })
+            NarouTopAppBar(title = { Text("ブックマーク") })
         },
     ) { innerPadding ->
         when {
