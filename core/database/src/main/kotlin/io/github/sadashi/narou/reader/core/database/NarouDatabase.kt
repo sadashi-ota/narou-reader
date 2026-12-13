@@ -20,7 +20,7 @@ import javax.inject.Singleton
         DownloadedEpisodeEntity::class,
         ReadingBookmarkEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(NarouTypeConverters::class)
@@ -47,6 +47,17 @@ abstract class NarouDatabase : RoomDatabase() {
                 )
             }
         }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `novels` ADD COLUMN `lastViewedAt` INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    "UPDATE `novels` SET `lastViewedAt` = `bookmarkedAt` WHERE `lastViewedAt` = 0",
+                )
+            }
+        }
     }
 }
 
@@ -62,7 +73,7 @@ object DatabaseModule {
         NarouDatabase::class.java,
         "narou_reader.db",
     )
-        .addMigrations(NarouDatabase.MIGRATION_1_2)
+        .addMigrations(NarouDatabase.MIGRATION_1_2, NarouDatabase.MIGRATION_2_3)
         .build()
 
     @Provides

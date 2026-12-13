@@ -12,6 +12,7 @@ import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.DownloadEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.GetNovelDetailUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveNovelLocalStatusUseCase
+import io.github.sadashi.narou.reader.usecase.RecordNovelViewedUseCase
 import io.github.sadashi.narou.reader.usecase.ToggleBookmarkUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,16 +48,25 @@ class DetailViewModel @Inject constructor(
     private val deleteDownloadedEpisodesUseCase: DeleteDownloadedEpisodesUseCase,
     private val observeNovelLocalStatusUseCase: ObserveNovelLocalStatusUseCase,
     private val checkWifiConnectionUseCase: CheckWifiConnectionUseCase,
+    private val recordNovelViewedUseCase: RecordNovelViewedUseCase,
 ) : ViewModel() {
 
     private val ncode: String = checkNotNull(savedStateHandle["ncode"])
+    private val openedAt: Long = System.currentTimeMillis()
 
     private val _uiState = MutableStateFlow(DetailUiState(ncode = ncode))
     val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
 
     init {
         observeLocalStatus()
+        recordNovelViewed()
         loadDetail()
+    }
+
+    private fun recordNovelViewed() {
+        viewModelScope.launch {
+            recordNovelViewedUseCase(ncode, openedAt)
+        }
     }
 
     private fun observeLocalStatus() {
@@ -130,7 +140,7 @@ class DetailViewModel @Inject constructor(
                     _uiState.update { it.copy(statusMessage = "ブックマークを解除しました") }
                 }
             } else {
-                toggleBookmarkUseCase.bookmark(detail)
+                toggleBookmarkUseCase.bookmark(detail, lastViewedAt = openedAt)
                 _uiState.update { it.copy(statusMessage = "ブックマークに追加しました") }
             }
         }

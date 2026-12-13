@@ -41,11 +41,19 @@ class ToggleBookmarkUseCase @Inject constructor(
     suspend fun requiresConfirmationToUnbookmark(ncode: String): Boolean =
         bookmarkRepository.isBookmarked(ncode) && bookmarkRepository.hasDownloadedEpisodes(ncode)
 
-    suspend fun bookmark(novelDetail: NovelDetail) {
-        bookmarkRepository.bookmarkNovel(novelDetail)
+    suspend fun bookmark(novelDetail: NovelDetail, lastViewedAt: Long? = null) {
+        bookmarkRepository.bookmarkNovel(novelDetail, lastViewedAt = lastViewedAt)
     }
 
     suspend fun unbookmark(ncode: String) {
         bookmarkRepository.unbookmarkNovel(ncode)
+    }
+}
+
+class RecordNovelViewedUseCase @Inject constructor(
+    private val bookmarkRepository: BookmarkRepository,
+) {
+    suspend operator fun invoke(ncode: String, viewedAt: Long = System.currentTimeMillis()) {
+        bookmarkRepository.updateLastViewedAt(ncode, viewedAt)
     }
 }

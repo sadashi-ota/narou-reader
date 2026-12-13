@@ -21,6 +21,7 @@ data class NovelEntity(
     val globalPoint: Int,
     val episodeCount: Int,
     val bookmarkedAt: Long,
+    val lastViewedAt: Long = 0L,
 )
 
 @Entity(

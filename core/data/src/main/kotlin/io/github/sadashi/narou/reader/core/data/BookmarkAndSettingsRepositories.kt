@@ -48,9 +48,10 @@ class BookmarkRepositoryImpl @Inject constructor(
     override suspend fun hasDownloadedEpisodes(ncode: String): Boolean =
         episodeDao.getEpisodes(NcodeNormalizer.normalize(ncode)).isNotEmpty()
 
-    override suspend fun bookmarkNovel(novelDetail: NovelDetail) {
+    override suspend fun bookmarkNovel(novelDetail: NovelDetail, lastViewedAt: Long?) {
         val normalized = NcodeNormalizer.normalize(novelDetail.ncode)
         val existing = novelDao.getNovel(normalized)
+        val now = System.currentTimeMillis()
         novelDao.upsertNovel(
             NovelEntity(
                 ncode = normalized,
@@ -63,9 +64,14 @@ class BookmarkRepositoryImpl @Inject constructor(
                 synopsis = novelDetail.synopsis,
                 globalPoint = novelDetail.globalPoint,
                 episodeCount = novelDetail.episodeCount,
-                bookmarkedAt = existing?.bookmarkedAt ?: System.currentTimeMillis(),
+                bookmarkedAt = existing?.bookmarkedAt ?: now,
+                lastViewedAt = lastViewedAt ?: existing?.lastViewedAt ?: now,
             ),
         )
+    }
+
+    override suspend fun updateLastViewedAt(ncode: String, viewedAt: Long) {
+        novelDao.updateLastViewedAt(NcodeNormalizer.normalize(ncode), viewedAt)
     }
 
     override suspend fun unbookmarkNovel(ncode: String) {
@@ -120,6 +126,7 @@ internal fun NovelEntity.toSummary(): NovelSummary = NovelSummary(
     synopsis = synopsis,
     globalPoint = globalPoint,
     episodeCount = episodeCount,
+    lastViewedAt = lastViewedAt.takeIf { it > 0L },
 )
 
 internal fun ReadingBookmarkEntity.toModel(): ReadingBookmark = ReadingBookmark(

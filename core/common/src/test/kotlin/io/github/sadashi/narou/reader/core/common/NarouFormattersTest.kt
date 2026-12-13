@@ -2,6 +2,8 @@ package io.github.sadashi.narou.reader.core.common
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class NarouFormattersTest {
     @Test
@@ -22,5 +24,12 @@ class NarouFormattersTest {
     @Test
     fun `normalize ncode trims and lowercases`() {
         assertEquals("n1234ab", NcodeNormalizer.normalize(" N1234AB "))
+    }
+
+    @Test
+    fun `formatEpochMillis formats timestamp in yyyy MM dd HH mm`() {
+        val zone = ZoneId.of("Asia/Tokyo")
+        val epochMillis = ZonedDateTime.of(2026, 12, 13, 10, 34, 56, 0, zone).toInstant().toEpochMilli()
+        assertEquals("2026/12/13 10:34", NarouDateFormatter.formatEpochMillis(epochMillis, zone))
     }
 }

@@ -38,9 +38,11 @@ private class FakeBookmarkRepository(
     override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = MutableStateFlow(null)
     override suspend fun isBookmarked(ncode: String): Boolean = bookmarked
     override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = hasDownloads
-    override suspend fun bookmarkNovel(novelDetail: NovelDetail) {
+    override suspend fun bookmarkNovel(novelDetail: NovelDetail, lastViewedAt: Long?) {
         bookmarked = true
     }
+
+    override suspend fun updateLastViewedAt(ncode: String, viewedAt: Long) = Unit
 
     override suspend fun unbookmarkNovel(ncode: String) {
         bookmarked = false

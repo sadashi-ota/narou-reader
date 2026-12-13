@@ -53,7 +53,8 @@ class BookmarkViewModelTest {
             override fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?> = emptyFlow()
             override suspend fun isBookmarked(ncode: String): Boolean = true
             override suspend fun hasDownloadedEpisodes(ncode: String): Boolean = false
-            override suspend fun bookmarkNovel(novelDetail: NovelDetail) = Unit
+            override suspend fun bookmarkNovel(novelDetail: NovelDetail, lastViewedAt: Long?) = Unit
+            override suspend fun updateLastViewedAt(ncode: String, viewedAt: Long) = Unit
             override suspend fun unbookmarkNovel(ncode: String) = Unit
             override suspend fun getReadingBookmark(ncode: String): ReadingBookmark? = null
             override suspend fun saveReadingBookmark(

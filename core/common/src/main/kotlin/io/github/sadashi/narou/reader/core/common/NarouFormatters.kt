@@ -1,7 +1,23 @@
 package io.github.sadashi.narou.reader.core.common
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 object NcodeNormalizer {
     fun normalize(ncode: String): String = ncode.trim().lowercase()
+}
+
+object NarouDateFormatter {
+    private val displayFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.ROOT)
+
+    fun formatEpochMillis(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String = Instant.ofEpochMilli(epochMillis)
+        .atZone(zoneId)
+        .format(displayFormatter)
 }
 
 object NarouDateNormalizer {

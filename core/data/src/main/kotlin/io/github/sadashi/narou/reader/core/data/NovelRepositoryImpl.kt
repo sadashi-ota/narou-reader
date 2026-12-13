@@ -87,7 +87,8 @@ class NovelRepositoryImpl @Inject constructor(
 
             val remoteDetail = getOrFetchToc(normalized, forceRefresh = false)
             if (novelDao.getNovel(normalized) == null) {
-                novelDao.upsertNovel(remoteDetail.toEntity(bookmarkedAt = System.currentTimeMillis()))
+                val now = System.currentTimeMillis()
+                novelDao.upsertNovel(remoteDetail.toEntity(bookmarkedAt = now, lastViewedAt = now))
             }
 
             val tocByNumber = remoteDetail.episodes.associateBy { it.episodeNumber }
@@ -236,7 +237,8 @@ class NovelRepositoryImpl @Inject constructor(
         val effectiveTitle = remoteEp?.title?.takeIf { it.isNotBlank() } ?: content.episodeTitle
 
         if (novelDao.getNovel(normalized) == null) {
-            novelDao.upsertNovel(tocDetail.toEntity(bookmarkedAt = System.currentTimeMillis()))
+            val now = System.currentTimeMillis()
+            novelDao.upsertNovel(tocDetail.toEntity(bookmarkedAt = now, lastViewedAt = now))
         }
 
         episodeDao.upsertEpisode(
@@ -327,7 +329,12 @@ class NovelRepositoryImpl @Inject constructor(
                 }
 
                 // Update stored novel metadata after episode updates
-                novelDao.upsertNovel(remoteDetail.toEntity(bookmarkedAt = localNovel.bookmarkedAt))
+                novelDao.upsertNovel(
+                    remoteDetail.toEntity(
+                        bookmarkedAt = localNovel.bookmarkedAt,
+                        lastViewedAt = localNovel.lastViewedAt,
+                    ),
+                )
             }
 
             emit(
@@ -381,7 +388,7 @@ class NovelRepositoryImpl @Inject constructor(
         downloadedEpisodeCount = downloadedEpisodes.size,
     )
 
-    private fun NovelDetail.toEntity(bookmarkedAt: Long): NovelEntity = NovelEntity(
+    private fun NovelDetail.toEntity(bookmarkedAt: Long, lastViewedAt: Long): NovelEntity = NovelEntity(
         ncode = NcodeNormalizer.normalize(ncode),
         title = title,
         author = author,
@@ -393,6 +400,7 @@ class NovelRepositoryImpl @Inject constructor(
         globalPoint = globalPoint,
         episodeCount = episodeCount,
         bookmarkedAt = bookmarkedAt,
+        lastViewedAt = lastViewedAt,
     )
 
     private fun splitLines(raw: String): List<String> =

@@ -44,7 +44,8 @@ interface BookmarkRepository {
     fun observeReadingBookmark(ncode: String): Flow<ReadingBookmark?>
     suspend fun isBookmarked(ncode: String): Boolean
     suspend fun hasDownloadedEpisodes(ncode: String): Boolean
-    suspend fun bookmarkNovel(novelDetail: NovelDetail)
+    suspend fun bookmarkNovel(novelDetail: NovelDetail, lastViewedAt: Long? = null)
+    suspend fun updateLastViewedAt(ncode: String, viewedAt: Long)
     suspend fun unbookmarkNovel(ncode: String)
     suspend fun getReadingBookmark(ncode: String): ReadingBookmark?
     suspend fun saveReadingBookmark(
