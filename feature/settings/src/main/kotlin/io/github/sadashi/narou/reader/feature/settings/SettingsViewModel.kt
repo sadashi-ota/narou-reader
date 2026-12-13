@@ -6,8 +6,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.core.model.RefreshProgress
 import io.github.sadashi.narou.reader.usecase.CheckWifiConnectionUseCase
+import io.github.sadashi.narou.reader.usecase.ObserveOfflineModeUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveReadingModeUseCase
 import io.github.sadashi.narou.reader.usecase.RefreshDownloadedNovelsUseCase
+import io.github.sadashi.narou.reader.usecase.SetOfflineModeUseCase
 import io.github.sadashi.narou.reader.usecase.SetReadingModeUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,7 @@ import javax.inject.Inject
 
 data class SettingsUiState(
     val readingMode: ReadingMode = ReadingMode.HORIZONTAL,
+    val isOfflineMode: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshProgress: RefreshProgress? = null,
     val showWifiConfirmDialog: Boolean = false,
@@ -29,6 +32,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     observeReadingModeUseCase: ObserveReadingModeUseCase,
     private val setReadingModeUseCase: SetReadingModeUseCase,
+    observeOfflineModeUseCase: ObserveOfflineModeUseCase,
+    private val setOfflineModeUseCase: SetOfflineModeUseCase,
     private val refreshDownloadedNovelsUseCase: RefreshDownloadedNovelsUseCase,
     private val checkWifiConnectionUseCase: CheckWifiConnectionUseCase,
 ) : ViewModel() {
@@ -42,6 +47,11 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(readingMode = mode) }
             }
         }
+        viewModelScope.launch {
+            observeOfflineModeUseCase().collect { enabled ->
+                _uiState.update { it.copy(isOfflineMode = enabled) }
+            }
+        }
     }
 
     fun onReadingModeSelected(mode: ReadingMode) {
@@ -50,8 +60,21 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun onOfflineModeChanged(enabled: Boolean) {
+        if (enabled) {
+            _uiState.update { it.copy(showWifiConfirmDialog = false) }
+        }
+        viewModelScope.launch {
+            setOfflineModeUseCase(enabled)
+        }
+    }
+
     fun onRefreshClicked() {
         if (_uiState.value.isRefreshing) return
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update { it.copy(statusMessage = "オフラインモードがONのため更新できません") }
+            return
+        }
         if (checkWifiConnectionUseCase.isWifiConnected()) {
             startRefresh()
         } else {
@@ -61,6 +84,10 @@ class SettingsViewModel @Inject constructor(
 
     fun onConfirmNonWifiRefresh() {
         _uiState.update { it.copy(showWifiConfirmDialog = false) }
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update { it.copy(statusMessage = "オフラインモードがONのため更新できません") }
+            return
+        }
         startRefresh()
     }
 

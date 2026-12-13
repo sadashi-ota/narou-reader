@@ -59,4 +59,6 @@ interface BookmarkRepository {
 interface SettingsRepository {
     fun observeReadingMode(): Flow<ReadingMode>
     suspend fun setReadingMode(mode: ReadingMode)
+    fun observeOfflineMode(): Flow<Boolean>
+    suspend fun setOfflineMode(enabled: Boolean)
 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.sadashi.narou.reader.core.model.NovelSummary
+import io.github.sadashi.narou.reader.usecase.ObserveOfflineModeUseCase
 import io.github.sadashi.narou.reader.usecase.SearchNovelsUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,25 +20,39 @@ data class SearchUiState(
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasSearched: Boolean = false,
+    val isOfflineMode: Boolean = false,
     val errorMessage: String? = null,
 ) {
     val canLoadMore: Boolean
-        get() = novels.size < totalCount && !isLoading && !isLoadingMore
+        get() = novels.size < totalCount && !isLoading && !isLoadingMore && !isOfflineMode
 }
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val searchNovelsUseCase: SearchNovelsUseCase,
+    observeOfflineModeUseCase: ObserveOfflineModeUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            observeOfflineModeUseCase().collect { enabled ->
+                _uiState.update { it.copy(isOfflineMode = enabled) }
+            }
+        }
+    }
 
     fun onQueryChange(query: String) {
         _uiState.update { it.copy(query = query) }
     }
 
     fun search() {
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update { it.copy(errorMessage = "オフラインモードがONのため検索できません") }
+            return
+        }
         val currentQuery = _uiState.value.query.trim()
         if (currentQuery.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "検索ワードを入力してください") }
@@ -74,6 +89,10 @@ class SearchViewModel @Inject constructor(
 
     fun loadMore() {
         val state = _uiState.value
+        if (state.isOfflineMode) {
+            _uiState.update { it.copy(errorMessage = "オフラインモードがONのため追加読み込みできません") }
+            return
+        }
         if (!state.canLoadMore) return
         val nextStart = state.novels.size + 1
         viewModelScope.launch {

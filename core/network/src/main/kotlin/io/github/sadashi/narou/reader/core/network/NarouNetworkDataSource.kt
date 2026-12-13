@@ -181,6 +181,8 @@ class OkHttpNarouNetworkDataSource @Inject constructor(
                 return response.body?.string()
                     ?: throw AppError.Network("レスポンスが空でした ($url)")
             }
+        } catch (e: OfflineModeException) {
+            throw AppError.Offline(e.message ?: "オフラインモードがONのため通信できません", e)
         } catch (e: AppError) {
             throw e
         } catch (e: IOException) {

@@ -11,6 +11,7 @@ import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.GetEpisodeUseCase
 import io.github.sadashi.narou.reader.usecase.GetReadingBookmarkUseCase
+import io.github.sadashi.narou.reader.usecase.ObserveOfflineModeUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveReadingModeUseCase
 import io.github.sadashi.narou.reader.usecase.SaveReadingBookmarkUseCase
 import io.github.sadashi.narou.reader.usecase.UpdateEpisodeFromWebUseCase
@@ -34,6 +35,7 @@ data class EpisodeUiState(
     val restoreGeneration: Int = 0,
     val isLoading: Boolean = true,
     val isUpdating: Boolean = false,
+    val isOfflineMode: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -48,6 +50,7 @@ class EpisodeViewModel @Inject constructor(
     private val saveReadingBookmarkUseCase: SaveReadingBookmarkUseCase,
     @param:ApplicationScope private val saveScope: CoroutineScope,
     observeReadingModeUseCase: ObserveReadingModeUseCase,
+    observeOfflineModeUseCase: ObserveOfflineModeUseCase,
 ) : ViewModel() {
 
     private data class SavedPosition(
@@ -82,6 +85,11 @@ class EpisodeViewModel @Inject constructor(
         viewModelScope.launch {
             observeReadingModeUseCase().collect { mode ->
                 _uiState.update { it.copy(readingMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            observeOfflineModeUseCase().collect { enabled ->
+                _uiState.update { it.copy(isOfflineMode = enabled) }
             }
         }
         loadEpisode(
@@ -153,6 +161,10 @@ class EpisodeViewModel @Inject constructor(
     fun updateFromWeb() {
         val current = _uiState.value
         if (current.isUpdating) return
+        if (current.isOfflineMode) {
+            _uiState.update { it.copy(statusMessage = "オフラインモードがONのため更新できません") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isUpdating = true) }
             runCatching {

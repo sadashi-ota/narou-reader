@@ -3,6 +3,7 @@ package io.github.sadashi.narou.reader.core.datastore
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -24,6 +25,8 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 interface UserPreferencesDataSource {
     val readingMode: Flow<ReadingMode>
     suspend fun setReadingMode(mode: ReadingMode)
+    val isOfflineMode: Flow<Boolean>
+    suspend fun setOfflineMode(enabled: Boolean)
 }
 
 @Singleton
@@ -42,8 +45,19 @@ class DataStoreUserPreferencesDataSource @Inject constructor(
         }
     }
 
+    override val isOfflineMode: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_OFFLINE_MODE] ?: false
+    }
+
+    override suspend fun setOfflineMode(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_OFFLINE_MODE] = enabled
+        }
+    }
+
     private companion object {
         val KEY_READING_MODE = stringPreferencesKey("reading_mode")
+        val KEY_OFFLINE_MODE = booleanPreferencesKey("offline_mode")
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -106,8 +107,26 @@ fun SearchScreen(
                         keyboardController?.hide()
                         onSearch()
                     },
+                    enabled = !uiState.isOfflineMode,
                 ) {
                     Text("検索")
+                }
+            }
+
+            if (uiState.isOfflineMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = "オフラインモードがONのため検索できません",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
 
@@ -116,7 +135,7 @@ fun SearchScreen(
                 uiState.errorMessage != null && uiState.novels.isEmpty() -> {
                     ErrorMessageView(
                         message = uiState.errorMessage,
-                        onRetry = onSearch,
+                        onRetry = if (uiState.isOfflineMode) null else onSearch,
                     )
                 }
                 uiState.hasSearched && uiState.novels.isEmpty() -> {
@@ -137,7 +156,11 @@ fun SearchScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "キーワードを入力して小説を検索してください",
+                            text = if (uiState.isOfflineMode) {
+                                "オフラインモード中は検索を利用できません"
+                            } else {
+                                "キーワードを入力して小説を検索してください"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

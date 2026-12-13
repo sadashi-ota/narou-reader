@@ -241,6 +241,7 @@ fun DetailScreen(
                                 detail = detail,
                                 readingBookmark = if (detail.isBookmarked) uiState.readingBookmark else null,
                                 isDownloading = uiState.isDownloading,
+                                isOfflineMode = uiState.isOfflineMode,
                                 downloadProgressText = uiState.downloadProgress?.let {
                                     "ダウンロード中: ${it.completedCount} / ${it.totalCount}"
                                 },
@@ -320,6 +321,7 @@ private fun NovelDetailHeader(
     detail: NovelDetail,
     readingBookmark: ReadingBookmark?,
     isDownloading: Boolean,
+    isOfflineMode: Boolean,
     downloadProgressText: String?,
     downloadProgressFraction: Float?,
     onBookmarkClick: () -> Unit,
@@ -395,7 +397,7 @@ private fun NovelDetailHeader(
 
             Button(
                 onClick = onDownloadClick,
-                enabled = detail.isBookmarked && !isDownloading,
+                enabled = detail.isBookmarked && !isDownloading && !isOfflineMode,
                 contentPadding = compactButtonPadding,
             ) {
                 Icon(

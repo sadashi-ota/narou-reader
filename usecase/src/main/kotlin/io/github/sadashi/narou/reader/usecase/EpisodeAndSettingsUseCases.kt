@@ -78,6 +78,18 @@ class SetReadingModeUseCase @Inject constructor(
     suspend operator fun invoke(mode: ReadingMode) = settingsRepository.setReadingMode(mode)
 }
 
+class ObserveOfflineModeUseCase @Inject constructor(
+    private val settingsRepository: SettingsRepository,
+) {
+    operator fun invoke(): Flow<Boolean> = settingsRepository.observeOfflineMode()
+}
+
+class SetOfflineModeUseCase @Inject constructor(
+    private val settingsRepository: SettingsRepository,
+) {
+    suspend operator fun invoke(enabled: Boolean) = settingsRepository.setOfflineMode(enabled)
+}
+
 class GetReadingBookmarkUseCase @Inject constructor(
     private val bookmarkRepository: BookmarkRepository,
 ) {

@@ -12,6 +12,7 @@ import io.github.sadashi.narou.reader.usecase.DeleteDownloadedEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.DownloadEpisodesUseCase
 import io.github.sadashi.narou.reader.usecase.GetNovelDetailUseCase
 import io.github.sadashi.narou.reader.usecase.ObserveNovelLocalStatusUseCase
+import io.github.sadashi.narou.reader.usecase.ObserveOfflineModeUseCase
 import io.github.sadashi.narou.reader.usecase.RecordNovelViewedUseCase
 import io.github.sadashi.narou.reader.usecase.ToggleBookmarkUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ data class DetailUiState(
     val novelDetail: NovelDetail? = null,
     val readingBookmark: ReadingBookmark? = null,
     val isLoading: Boolean = true,
+    val isOfflineMode: Boolean = false,
     val errorMessage: String? = null,
     val showUnbookmarkConfirmDialog: Boolean = false,
     val showDownloadRangeDialog: Boolean = false,
@@ -49,6 +51,7 @@ class DetailViewModel @Inject constructor(
     private val observeNovelLocalStatusUseCase: ObserveNovelLocalStatusUseCase,
     private val checkWifiConnectionUseCase: CheckWifiConnectionUseCase,
     private val recordNovelViewedUseCase: RecordNovelViewedUseCase,
+    observeOfflineModeUseCase: ObserveOfflineModeUseCase,
 ) : ViewModel() {
 
     private val ncode: String = checkNotNull(savedStateHandle["ncode"])
@@ -58,9 +61,25 @@ class DetailViewModel @Inject constructor(
     val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
 
     init {
+        observeOfflineMode(observeOfflineModeUseCase)
         observeLocalStatus()
         recordNovelViewed()
         loadDetail()
+    }
+
+    private fun observeOfflineMode(observeOfflineModeUseCase: ObserveOfflineModeUseCase) {
+        viewModelScope.launch {
+            observeOfflineModeUseCase().collect { enabled ->
+                _uiState.update { state ->
+                    state.copy(
+                        isOfflineMode = enabled,
+                        showDownloadRangeDialog = if (enabled) false else state.showDownloadRangeDialog,
+                        showWifiConfirmDialog = if (enabled) false else state.showWifiConfirmDialog,
+                        pendingDownloadEpisodes = if (enabled) emptyList() else state.pendingDownloadEpisodes,
+                    )
+                }
+            }
+        }
     }
 
     private fun recordNovelViewed() {
@@ -163,6 +182,10 @@ class DetailViewModel @Inject constructor(
 
     fun onDownloadButtonClick() {
         val detail = _uiState.value.novelDetail ?: return
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update { it.copy(statusMessage = "オフラインモードがONのためダウンロードできません") }
+            return
+        }
         if (!detail.isBookmarked || _uiState.value.isDownloading) return
         _uiState.update { it.copy(showDownloadRangeDialog = true) }
     }
@@ -188,6 +211,15 @@ class DetailViewModel @Inject constructor(
     }
 
     private fun prepareDownload(targets: List<Int>) {
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update {
+                it.copy(
+                    showDownloadRangeDialog = false,
+                    statusMessage = "オフラインモードがONのためダウンロードできません",
+                )
+            }
+            return
+        }
         if (targets.isEmpty()) {
             _uiState.update {
                 it.copy(
@@ -215,6 +247,10 @@ class DetailViewModel @Inject constructor(
         val targets = _uiState.value.pendingDownloadEpisodes
         _uiState.update {
             it.copy(showWifiConfirmDialog = false, pendingDownloadEpisodes = emptyList())
+        }
+        if (_uiState.value.isOfflineMode) {
+            _uiState.update { it.copy(statusMessage = "オフラインモードがONのためダウンロードできません") }
+            return
         }
         if (targets.isNotEmpty()) {
             startDownload(targets)
