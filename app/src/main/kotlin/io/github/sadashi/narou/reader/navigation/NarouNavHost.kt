@@ -61,8 +61,8 @@ private enum class TopLevelDestination(
     val label: String,
     val icon: ImageVector,
 ) {
-    SEARCH(NarouRoute.Search, "Search", Icons.Default.Search),
     BOOKMARK(NarouRoute.Bookmark, "Bookmark", Icons.Default.Bookmark),
+    SEARCH(NarouRoute.Search, "Search", Icons.Default.Search),
     SETTINGS(NarouRoute.Settings, "Settings", Icons.Default.Settings),
 }
 
@@ -117,21 +117,21 @@ fun NarouNavHost(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = NarouRoute.Search,
+            startDestination = NarouRoute.Bookmark,
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            composable<NarouRoute.Search> {
-                SearchRoute(
+            composable<NarouRoute.Bookmark> {
+                BookmarkRoute(
                     onNovelClick = { ncode ->
                         navController.navigate(NarouRoute.Detail(ncode))
                     },
                 )
             }
 
-            composable<NarouRoute.Bookmark> {
-                BookmarkRoute(
+            composable<NarouRoute.Search> {
+                SearchRoute(
                     onNovelClick = { ncode ->
                         navController.navigate(NarouRoute.Detail(ncode))
                     },
