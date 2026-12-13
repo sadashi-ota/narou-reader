@@ -81,6 +81,7 @@ import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.EpisodeUpdateStatus
 import io.github.sadashi.narou.reader.core.model.ReadingMode
 import io.github.sadashi.narou.reader.core.ui.components.ErrorMessageView
+import io.github.sadashi.narou.reader.core.ui.components.LazyListVerticalScrollbar
 import io.github.sadashi.narou.reader.core.ui.components.LoadingView
 import io.github.sadashi.narou.reader.core.ui.components.NarouTopAppBar
 import io.github.sadashi.narou.reader.core.ui.reader.VerticalTextPager
@@ -615,5 +616,10 @@ private fun HorizontalEpisodeBody(
                 Spacer(Modifier.height(24.dp))
             }
         }
+
+        LazyListVerticalScrollbar(
+            listState = listState,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
     }
 }

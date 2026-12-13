@@ -3,6 +3,7 @@ package io.github.sadashi.narou.reader.feature.detail
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,6 +72,7 @@ import io.github.sadashi.narou.reader.core.model.NovelDetail
 import io.github.sadashi.narou.reader.core.model.NovelType
 import io.github.sadashi.narou.reader.core.model.ReadingBookmark
 import io.github.sadashi.narou.reader.core.ui.components.ErrorMessageView
+import io.github.sadashi.narou.reader.core.ui.components.LazyListVerticalScrollbar
 import io.github.sadashi.narou.reader.core.ui.components.LoadingView
 import io.github.sadashi.narou.reader.core.ui.components.NarouTopAppBar
 import io.github.sadashi.narou.reader.core.ui.components.WifiConfirmDialog
@@ -220,79 +223,90 @@ fun DetailScreen(
                 val chapterSections = remember(detail.episodes) {
                     groupEpisodesByChapter(detail.episodes)
                 }
+                val listState = rememberLazyListState()
 
-                LazyColumn(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "detail_header") {
-                        NovelDetailHeader(
-                            detail = detail,
-                            readingBookmark = if (detail.isBookmarked) uiState.readingBookmark else null,
-                            isDownloading = uiState.isDownloading,
-                            downloadProgressText = uiState.downloadProgress?.let {
-                                "ダウンロード中: ${it.completedCount} / ${it.totalCount}"
-                            },
-                            downloadProgressFraction = uiState.downloadProgress?.let {
-                                if (it.totalCount > 0) it.completedCount.toFloat() / it.totalCount else 0f
-                            },
-                            onBookmarkClick = onBookmarkClick,
-                            onDownloadClick = onDownloadClick,
-                            onDeleteClick = onDeleteClick,
-                            onContinueReadingClick = { episodeNumber ->
-                                onContinueReadingClick(
-                                    detail.ncode,
-                                    episodeNumber,
-                                    detail.episodes.size.coerceAtLeast(detail.episodeCount),
-                                    detail.novelType,
-                                )
-                            },
-                        )
-                    }
-
-                    item(key = "episode_list_title") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                        Text(
-                            text = "エピソード一覧 (${detail.episodes.size}話)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-
-                    chapterSections.forEachIndexed { sectionIndex, section ->
-                        if (!section.chapterTitle.isNullOrBlank()) {
-                            stickyHeader(
-                                key = "chapter_${sectionIndex}_${section.chapterTitle}",
-                                contentType = "chapter_header",
-                            ) {
-                                ChapterStickyHeader(title = section.chapterTitle)
-                            }
-                        }
-
-                        items(
-                            items = section.episodes,
-                            key = { it.episodeNumber },
-                            contentType = { "episode_item" },
-                        ) { episode ->
-                            val isReadingBookmarked = detail.isBookmarked &&
-                                uiState.readingBookmark?.episodeNumber == episode.episodeNumber
-                            EpisodeListItem(
-                                episode = episode,
-                                isReadingBookmarked = isReadingBookmarked,
-                                onClick = {
-                                    onEpisodeClick(
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "detail_header") {
+                            NovelDetailHeader(
+                                detail = detail,
+                                readingBookmark = if (detail.isBookmarked) uiState.readingBookmark else null,
+                                isDownloading = uiState.isDownloading,
+                                downloadProgressText = uiState.downloadProgress?.let {
+                                    "ダウンロード中: ${it.completedCount} / ${it.totalCount}"
+                                },
+                                downloadProgressFraction = uiState.downloadProgress?.let {
+                                    if (it.totalCount > 0) it.completedCount.toFloat() / it.totalCount else 0f
+                                },
+                                onBookmarkClick = onBookmarkClick,
+                                onDownloadClick = onDownloadClick,
+                                onDeleteClick = onDeleteClick,
+                                onContinueReadingClick = { episodeNumber ->
+                                    onContinueReadingClick(
                                         detail.ncode,
-                                        episode.episodeNumber,
+                                        episodeNumber,
                                         detail.episodes.size.coerceAtLeast(detail.episodeCount),
                                         detail.novelType,
                                     )
                                 },
                             )
                         }
+
+                        item(key = "episode_list_title") {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                            Text(
+                                text = "エピソード一覧 (${detail.episodes.size}話)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        chapterSections.forEachIndexed { sectionIndex, section ->
+                            if (!section.chapterTitle.isNullOrBlank()) {
+                                stickyHeader(
+                                    key = "chapter_${sectionIndex}_${section.chapterTitle}",
+                                    contentType = "chapter_header",
+                                ) {
+                                    ChapterStickyHeader(title = section.chapterTitle)
+                                }
+                            }
+
+                            items(
+                                items = section.episodes,
+                                key = { it.episodeNumber },
+                                contentType = { "episode_item" },
+                            ) { episode ->
+                                val isReadingBookmarked = detail.isBookmarked &&
+                                    uiState.readingBookmark?.episodeNumber == episode.episodeNumber
+                                EpisodeListItem(
+                                    episode = episode,
+                                    isReadingBookmarked = isReadingBookmarked,
+                                    onClick = {
+                                        onEpisodeClick(
+                                            detail.ncode,
+                                            episode.episodeNumber,
+                                            detail.episodes.size.coerceAtLeast(detail.episodeCount),
+                                            detail.novelType,
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
+
+                    LazyListVerticalScrollbar(
+                        listState = listState,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
                 }
             }
         }
@@ -321,8 +335,6 @@ private fun NovelDetailHeader(
             text = detail.title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = "作者: ${detail.author}",
