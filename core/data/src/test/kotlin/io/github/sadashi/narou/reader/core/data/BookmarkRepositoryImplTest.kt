@@ -65,15 +65,75 @@ class BookmarkRepositoryImplTest {
         repo.unbookmarkNovel("N1234AB")
         assertNull(repo.getReadingBookmark("n1234ab"))
     }
+
+    @Test
+    fun `observeBookmarkedNovels orders by lastViewedAt descending and updates on updateLastViewedAt`() = runTest {
+        val novelDao = InMemoryNovelDao()
+        val episodeDao = InMemoryEpisodeDao()
+        val readingBookmarkDao = InMemoryReadingBookmarkDao()
+        val repo = BookmarkRepositoryImpl(novelDao, episodeDao, readingBookmarkDao)
+
+        repo.bookmarkNovel(
+            NovelDetail(
+                ncode = "N1111AA",
+                title = "小説1",
+                author = "作者1",
+                genre = "ファンタジー",
+                novelType = NovelType.SERIALIZED,
+                lastUpdatedAt = "2026/12/01 10:00",
+                isCompleted = false,
+                synopsis = "あらすじ1",
+                globalPoint = 100,
+                episodeCount = 5,
+                episodes = emptyList(),
+            ),
+            lastViewedAt = 1000L,
+        )
+        repo.bookmarkNovel(
+            NovelDetail(
+                ncode = "N2222BB",
+                title = "小説2",
+                author = "作者2",
+                genre = "恋愛",
+                novelType = NovelType.SERIALIZED,
+                lastUpdatedAt = "2026/12/02 10:00",
+                isCompleted = false,
+                synopsis = "あらすじ2",
+                globalPoint = 200,
+                episodeCount = 3,
+                episodes = emptyList(),
+            ),
+            lastViewedAt = 2000L,
+        )
+
+        val initial = repo.observeBookmarkedNovels().first()
+        assertEquals(listOf("n2222bb", "n1111aa"), initial.map { it.ncode })
+        assertEquals(listOf(2000L, 1000L), initial.map { it.lastViewedAt })
+
+        repo.updateLastViewedAt("N1111AA", 3000L)
+
+        val updated = repo.observeBookmarkedNovels().first()
+        assertEquals(listOf("n1111aa", "n2222bb"), updated.map { it.ncode })
+        assertEquals(listOf(3000L, 2000L), updated.map { it.lastViewedAt })
+    }
 }
 
 private class InMemoryNovelDao : NovelDao {
     private val store = MutableStateFlow<Map<String, NovelEntity>>(emptyMap())
 
     override fun observeAllNovels(): Flow<List<NovelEntity>> =
-        store.map { it.values.toList() }
+        store.map { map ->
+            map.values.sortedWith(
+                compareByDescending<NovelEntity> { it.lastViewedAt }
+                    .thenByDescending { it.bookmarkedAt },
+            )
+        }
 
-    override suspend fun getAllNovels(): List<NovelEntity> = store.value.values.toList()
+    override suspend fun getAllNovels(): List<NovelEntity> =
+        store.value.values.sortedWith(
+            compareByDescending<NovelEntity> { it.lastViewedAt }
+                .thenByDescending { it.bookmarkedAt },
+        )
 
     override fun observeNovel(ncode: String): Flow<NovelEntity?> = store.map { it[ncode] }
 
@@ -81,6 +141,11 @@ private class InMemoryNovelDao : NovelDao {
 
     override suspend fun upsertNovel(novel: NovelEntity) {
         store.value = store.value + (novel.ncode to novel)
+    }
+
+    override suspend fun updateLastViewedAt(ncode: String, lastViewedAt: Long) {
+        val existing = store.value[ncode] ?: return
+        store.value = store.value + (ncode to existing.copy(lastViewedAt = lastViewedAt))
     }
 
     override suspend fun deleteNovel(ncode: String) {

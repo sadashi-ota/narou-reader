@@ -49,6 +49,7 @@ class NovelRepositoryImplTest {
                 globalPoint = 10,
                 episodeCount = 2,
                 bookmarkedAt = 1L,
+                lastViewedAt = 42L,
             ),
         )
         episodeDao.upsertEpisodes(
@@ -90,6 +91,7 @@ class NovelRepositoryImplTest {
         assertEquals("old1", episodeDao.getEpisode("n1000aa", 1)?.bodyLines)
         assertEquals("2026/11/28 12:00", novelDao.getNovel("n1000aa")?.lastUpdatedAt)
         assertTrue(novelDao.getNovel("n1000aa")?.isCompleted == true)
+        assertEquals(42L, novelDao.getNovel("n1000aa")?.lastViewedAt)
         assertEquals(1, progressEvents.last().updatedEpisodesCount)
     }
 
@@ -118,6 +120,7 @@ class NovelRepositoryImplTest {
                 globalPoint = 1,
                 episodeCount = 2,
                 bookmarkedAt = 1L,
+                lastViewedAt = 42L,
             ),
         )
         episodeDao.upsertEpisode(
@@ -160,16 +163,29 @@ private class FakeNovelDao : NovelDao {
     private val store = MutableStateFlow<Map<String, NovelEntity>>(emptyMap())
 
     override fun observeAllNovels(): Flow<List<NovelEntity>> =
-        store.map { it.values.sortedByDescending { n -> n.bookmarkedAt } }
+        store.map { map ->
+            map.values.sortedWith(
+                compareByDescending<NovelEntity> { it.lastViewedAt }
+                    .thenByDescending { it.bookmarkedAt },
+            )
+        }
 
     override suspend fun getAllNovels(): List<NovelEntity> =
-        store.value.values.sortedByDescending { it.bookmarkedAt }
+        store.value.values.sortedWith(
+            compareByDescending<NovelEntity> { it.lastViewedAt }
+                .thenByDescending { it.bookmarkedAt },
+        )
 
     override fun observeNovel(ncode: String): Flow<NovelEntity?> = store.map { it[ncode] }
     override suspend fun getNovel(ncode: String): NovelEntity? = store.value[ncode]
 
     override suspend fun upsertNovel(novel: NovelEntity) {
         store.value = store.value + (novel.ncode to novel)
+    }
+
+    override suspend fun updateLastViewedAt(ncode: String, lastViewedAt: Long) {
+        val existing = store.value[ncode] ?: return
+        store.value = store.value + (ncode to existing.copy(lastViewedAt = lastViewedAt))
     }
 
     override suspend fun deleteNovel(ncode: String) {

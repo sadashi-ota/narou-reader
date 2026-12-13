@@ -7,10 +7,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NovelDao {
-    @Query("SELECT * FROM novels ORDER BY bookmarkedAt DESC")
+    @Query("SELECT * FROM novels ORDER BY lastViewedAt DESC, bookmarkedAt DESC")
     fun observeAllNovels(): Flow<List<NovelEntity>>
 
-    @Query("SELECT * FROM novels ORDER BY bookmarkedAt DESC")
+    @Query("SELECT * FROM novels ORDER BY lastViewedAt DESC, bookmarkedAt DESC")
     suspend fun getAllNovels(): List<NovelEntity>
 
     @Query("SELECT * FROM novels WHERE ncode = :ncode")
@@ -21,6 +21,9 @@ interface NovelDao {
 
     @Upsert
     suspend fun upsertNovel(novel: NovelEntity)
+
+    @Query("UPDATE novels SET lastViewedAt = :lastViewedAt WHERE ncode = :ncode")
+    suspend fun updateLastViewedAt(ncode: String, lastViewedAt: Long)
 
     @Query("DELETE FROM novels WHERE ncode = :ncode")
     suspend fun deleteNovel(ncode: String)

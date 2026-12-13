@@ -28,6 +28,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:common"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

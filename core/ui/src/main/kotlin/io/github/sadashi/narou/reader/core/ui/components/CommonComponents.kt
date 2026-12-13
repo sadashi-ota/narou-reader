@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.sadashi.narou.reader.core.common.NarouDateFormatter
 import io.github.sadashi.narou.reader.core.model.NovelSummary
 
 val CompactTopAppBarHeight: Dp = 48.dp
@@ -119,6 +120,13 @@ fun NovelSummaryCard(
                     text = "最終更新日: ${novel.lastUpdatedAt}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            novel.lastViewedAt?.takeIf { it > 0L }?.let { lastViewedAt ->
+                Text(
+                    text = "最終閲覧日時: ${NarouDateFormatter.formatEpochMillis(lastViewedAt)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
         }

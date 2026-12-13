@@ -11,6 +11,7 @@ data class NovelSummary(
     val synopsis: String = "",
     val globalPoint: Int = 0,
     val episodeCount: Int = 0,
+    val lastViewedAt: Long? = null,
 )
 
 data class SearchResult(
