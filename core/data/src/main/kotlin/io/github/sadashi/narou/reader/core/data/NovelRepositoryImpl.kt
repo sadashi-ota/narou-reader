@@ -2,10 +2,12 @@ package io.github.sadashi.narou.reader.core.data
 
 import io.github.sadashi.narou.reader.core.common.NcodeNormalizer
 import io.github.sadashi.narou.reader.core.common.NetworkMonitor
+import io.github.sadashi.narou.reader.core.common.OfflineModeProvider
 import io.github.sadashi.narou.reader.core.database.DownloadedEpisodeDao
 import io.github.sadashi.narou.reader.core.database.DownloadedEpisodeEntity
 import io.github.sadashi.narou.reader.core.database.NovelDao
 import io.github.sadashi.narou.reader.core.database.NovelEntity
+import io.github.sadashi.narou.reader.core.model.AppError
 import io.github.sadashi.narou.reader.core.model.DownloadProgress
 import io.github.sadashi.narou.reader.core.model.EpisodeDetail
 import io.github.sadashi.narou.reader.core.model.EpisodeSummary
@@ -28,6 +30,7 @@ class NovelRepositoryImpl @Inject constructor(
     private val novelDao: NovelDao,
     private val episodeDao: DownloadedEpisodeDao,
     private val networkMonitor: NetworkMonitor,
+    private val offlineModeProvider: OfflineModeProvider,
 ) : NovelRepository {
 
     private data class CachedToc(
@@ -37,14 +40,26 @@ class NovelRepositoryImpl @Inject constructor(
 
     private val tocCache = ConcurrentHashMap<String, CachedToc>()
 
-    override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult =
-        networkDataSource.searchNovels(query = query, start = start, limit = limit)
+    override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult {
+        if (offlineModeProvider.isOfflineMode()) {
+            throw AppError.Offline("オフラインモードがONのため検索できません")
+        }
+        return networkDataSource.searchNovels(query = query, start = start, limit = limit)
+    }
 
     override suspend fun getNovelDetail(ncode: String): NovelDetail {
         val normalized = NcodeNormalizer.normalize(ncode)
         val localNovel = novelDao.getNovel(normalized)
         val downloadedEpisodes = episodeDao.getEpisodes(normalized)
         val downloadedByNumber = downloadedEpisodes.associateBy { it.episodeNumber }
+
+        if (offlineModeProvider.isOfflineMode()) {
+            return if (localNovel != null) {
+                buildOfflineNovelDetail(localNovel, downloadedEpisodes)
+            } else {
+                throw AppError.Offline("オフラインモードがONのため作品情報を取得できません")
+            }
+        }
 
         return try {
             val remoteDetail = networkDataSource.fetchNovelDetail(normalized)
@@ -76,6 +91,9 @@ class NovelRepositoryImpl @Inject constructor(
 
     override fun downloadEpisodes(ncode: String, episodeNumbers: List<Int>): Flow<DownloadProgress> =
         flow {
+            if (offlineModeProvider.isOfflineMode()) {
+                throw AppError.Offline("オフラインモードがONのためダウンロードできません")
+            }
             val normalized = NcodeNormalizer.normalize(ncode)
             val targets = episodeNumbers.distinct().sorted()
             if (targets.isEmpty()) {
@@ -93,6 +111,9 @@ class NovelRepositoryImpl @Inject constructor(
 
             val tocByNumber = remoteDetail.episodes.associateBy { it.episodeNumber }
             targets.forEachIndexed { index, epNumber ->
+                if (offlineModeProvider.isOfflineMode()) {
+                    throw AppError.Offline("オフラインモードがONのためダウンロードできません")
+                }
                 val tocEp = tocByNumber[epNumber]
                 val content = networkDataSource.fetchEpisodeContent(
                     ncode = normalized,
@@ -145,11 +166,13 @@ class NovelRepositoryImpl @Inject constructor(
         val normalized = NcodeNormalizer.normalize(ncode)
         val localNovel = novelDao.getNovel(normalized)
         val localEpisode = episodeDao.getEpisode(normalized, episodeNumber)
+        val isOfflineMode = offlineModeProvider.isOfflineMode()
 
-        val tocDetail = if (networkMonitor.isOnline()) {
-            runCatching { getOrFetchToc(normalized, forceRefresh = false) }.getOrNull()
-        } else {
-            tocCache[normalized]?.detail
+        val tocDetail = when {
+            isOfflineMode -> null
+            networkMonitor.isOnline() ->
+                runCatching { getOrFetchToc(normalized, forceRefresh = false) }.getOrNull()
+            else -> tocCache[normalized]?.detail
         }
 
         val totalEpisodes = tocDetail?.episodeCount
@@ -190,6 +213,10 @@ class NovelRepositoryImpl @Inject constructor(
             )
         }
 
+        if (isOfflineMode) {
+            throw AppError.Offline("オフラインモードがONのため、未ダウンロードのエピソードは表示できません")
+        }
+
         val content = networkDataSource.fetchEpisodeContent(
             ncode = normalized,
             episodeNumber = episodeNumber,
@@ -221,6 +248,9 @@ class NovelRepositoryImpl @Inject constructor(
         totalEpisodesHint: Int?,
         novelTypeHint: NovelType?,
     ): EpisodeDetail {
+        if (offlineModeProvider.isOfflineMode()) {
+            throw AppError.Offline("オフラインモードがONのため更新できません")
+        }
         val normalized = NcodeNormalizer.normalize(ncode)
         val tocDetail = getOrFetchToc(normalized, forceRefresh = true)
         val remoteEp = tocDetail.episodes.firstOrNull { it.episodeNumber == episodeNumber }
@@ -275,6 +305,9 @@ class NovelRepositoryImpl @Inject constructor(
     }
 
     override fun refreshAllDownloadedNovels(): Flow<RefreshProgress> = flow {
+        if (offlineModeProvider.isOfflineMode()) {
+            throw AppError.Offline("オフラインモードがONのため更新できません")
+        }
         val bookmarkedNovels = novelDao.getAllNovels()
         val novelsWithDownloads = bookmarkedNovels.filter { novel ->
             episodeDao.getEpisodes(novel.ncode).isNotEmpty()
@@ -296,6 +329,9 @@ class NovelRepositoryImpl @Inject constructor(
                 ),
             )
 
+            if (offlineModeProvider.isOfflineMode()) {
+                throw AppError.Offline("オフラインモードがONのため更新できません")
+            }
             val remoteDetail = getOrFetchToc(localNovel.ncode, forceRefresh = true)
             if (localNovel.lastUpdatedAt != remoteDetail.lastUpdatedAt) {
                 val localEpisodes = episodeDao.getEpisodes(localNovel.ncode)
@@ -304,6 +340,9 @@ class NovelRepositoryImpl @Inject constructor(
                 for (localEp in localEpisodes) {
                     val remoteEp = remoteByNumber[localEp.episodeNumber] ?: continue
                     if (localEp.lastUpdatedAt != remoteEp.lastUpdatedAt) {
+                        if (offlineModeProvider.isOfflineMode()) {
+                            throw AppError.Offline("オフラインモードがONのため更新できません")
+                        }
                         val content = networkDataSource.fetchEpisodeContent(
                             ncode = localNovel.ncode,
                             episodeNumber = localEp.episodeNumber,

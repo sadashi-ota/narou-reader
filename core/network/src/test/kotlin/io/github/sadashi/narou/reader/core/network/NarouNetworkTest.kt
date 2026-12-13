@@ -1,6 +1,8 @@
 package io.github.sadashi.narou.reader.core.network
 
 import io.github.sadashi.narou.reader.core.common.DispatcherProvider
+import io.github.sadashi.narou.reader.core.common.OfflineModeProvider
+import io.github.sadashi.narou.reader.core.model.AppError
 import io.github.sadashi.narou.reader.core.model.NovelType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -215,5 +217,39 @@ class NarouNetworkTest {
         assertEquals(listOf("前書きです。"), episode.prefaceParagraphs)
         assertEquals(listOf("本文一行目。", "", "本文三行目。"), episode.bodyParagraphs)
         assertEquals(listOf("後書きです。"), episode.afterwordParagraphs)
+    }
+
+    @Test
+    fun `offline mode interceptor blocks all http requests without hitting server`() = runTest {
+        val baseUrl = server.url("/").toString()
+        val offlineClient = OkHttpClient.Builder()
+            .addInterceptor(
+                OfflineModeInterceptor(
+                    object : OfflineModeProvider {
+                        override suspend fun isOfflineMode(): Boolean = true
+                        override fun isOfflineModeBlocking(): Boolean = true
+                    },
+                ),
+            )
+            .build()
+        val offlineDataSource = OkHttpNarouNetworkDataSource(
+            client = offlineClient,
+            json = Json { ignoreUnknownKeys = true; isLenient = true },
+            htmlParser = parser,
+            dispatchers = testDispatchers,
+            apiBaseUrl = "${baseUrl}novelapi/api/",
+            webBaseUrl = baseUrl,
+        )
+
+        val searchError = runCatching { offlineDataSource.searchNovels("転生") }.exceptionOrNull()
+        val detailError = runCatching { offlineDataSource.fetchNovelDetail("n1234ab") }.exceptionOrNull()
+        val episodeError = runCatching {
+            offlineDataSource.fetchEpisodeContent("n1234ab", 1, NovelType.SERIALIZED)
+        }.exceptionOrNull()
+
+        assertTrue(searchError is AppError.Offline)
+        assertTrue(detailError is AppError.Offline)
+        assertTrue(episodeError is AppError.Offline)
+        assertEquals(0, server.requestCount)
     }
 }

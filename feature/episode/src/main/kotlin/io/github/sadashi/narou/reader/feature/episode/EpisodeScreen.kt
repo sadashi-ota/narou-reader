@@ -168,6 +168,7 @@ fun EpisodeScreen(
                         episode = null,
                         episodeNumber = uiState.episodeNumber,
                         isUpdating = false,
+                        isOfflineMode = uiState.isOfflineMode,
                         onBackClick = onBackClick,
                         onUpdateClick = onUpdateClick,
                         onDeleteClick = onDeleteClick,
@@ -180,6 +181,7 @@ fun EpisodeScreen(
                         episode = null,
                         episodeNumber = uiState.episodeNumber,
                         isUpdating = false,
+                        isOfflineMode = uiState.isOfflineMode,
                         onBackClick = onBackClick,
                         onUpdateClick = onUpdateClick,
                         onDeleteClick = onDeleteClick,
@@ -287,6 +289,7 @@ fun EpisodeScreen(
                                         episode = episode,
                                         episodeNumber = uiState.episodeNumber,
                                         isUpdating = uiState.isUpdating,
+                                        isOfflineMode = uiState.isOfflineMode,
                                         onBackClick = onBackClick,
                                         onUpdateClick = onUpdateClick,
                                         onDeleteClick = onDeleteClick,
@@ -354,6 +357,7 @@ fun EpisodeScreen(
                                                 episode = episode,
                                                 episodeNumber = uiState.episodeNumber,
                                                 isUpdating = uiState.isUpdating,
+                                                isOfflineMode = uiState.isOfflineMode,
                                                 onBackClick = onBackClick,
                                                 onUpdateClick = onUpdateClick,
                                                 onDeleteClick = onDeleteClick,
@@ -376,6 +380,7 @@ private fun EpisodeHeader(
     episode: EpisodeDetail?,
     episodeNumber: Int,
     isUpdating: Boolean,
+    isOfflineMode: Boolean,
     onBackClick: () -> Unit,
     onUpdateClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -408,6 +413,7 @@ private fun EpisodeHeader(
             EpisodeMetaHeader(
                 episode = episode,
                 isUpdating = isUpdating,
+                isOfflineMode = isOfflineMode,
                 onUpdateClick = onUpdateClick,
             )
             HorizontalDivider()
@@ -419,6 +425,7 @@ private fun EpisodeHeader(
 private fun EpisodeMetaHeader(
     episode: EpisodeDetail,
     isUpdating: Boolean,
+    isOfflineMode: Boolean,
     onUpdateClick: () -> Unit,
 ) {
     Column(
@@ -447,12 +454,16 @@ private fun EpisodeMetaHeader(
                 }
 
                 EpisodeUpdateStatus.HAS_UPDATE -> {
-                    SuggestionChip(
-                        onClick = { if (!isUpdating) onUpdateClick() },
-                        label = {
-                            Text(if (isUpdating) "更新中..." else "更新あり（タップで更新）")
-                        },
-                    )
+                    if (isOfflineMode) {
+                        AssistChip(onClick = {}, enabled = false, label = { Text("DB保存済み") })
+                    } else {
+                        SuggestionChip(
+                            onClick = { if (!isUpdating) onUpdateClick() },
+                            label = {
+                                Text(if (isUpdating) "更新中..." else "更新あり（タップで更新）")
+                            },
+                        )
+                    }
                 }
 
                 EpisodeUpdateStatus.ONLINE_ONLY -> {

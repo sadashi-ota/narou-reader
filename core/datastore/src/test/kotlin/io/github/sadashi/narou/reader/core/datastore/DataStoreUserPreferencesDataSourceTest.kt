@@ -8,6 +8,8 @@ import io.github.sadashi.narou.reader.core.model.ReadingMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -32,5 +34,22 @@ class DataStoreUserPreferencesDataSourceTest {
 
         dataSource.setReadingMode(ReadingMode.VERTICAL)
         assertEquals(ReadingMode.VERTICAL, dataSource.readingMode.first())
+    }
+
+    @Test
+    fun `default offline mode is false and persists changes`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tmpFolder.newFile("test_offline_prefs.preferences_pb") },
+        )
+        val dataSource = DataStoreUserPreferencesDataSource(dataStore)
+
+        assertFalse(dataSource.isOfflineMode.first())
+
+        dataSource.setOfflineMode(true)
+        assertTrue(dataSource.isOfflineMode.first())
+
+        dataSource.setOfflineMode(false)
+        assertFalse(dataSource.isOfflineMode.first())
     }
 }

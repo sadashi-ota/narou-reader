@@ -1,10 +1,12 @@
 package io.github.sadashi.narou.reader.core.data
 
 import io.github.sadashi.narou.reader.core.common.NetworkMonitor
+import io.github.sadashi.narou.reader.core.common.OfflineModeProvider
 import io.github.sadashi.narou.reader.core.database.DownloadedEpisodeDao
 import io.github.sadashi.narou.reader.core.database.DownloadedEpisodeEntity
 import io.github.sadashi.narou.reader.core.database.NovelDao
 import io.github.sadashi.narou.reader.core.database.NovelEntity
+import io.github.sadashi.narou.reader.core.model.AppError
 import io.github.sadashi.narou.reader.core.model.EpisodeSummary
 import io.github.sadashi.narou.reader.core.model.EpisodeUpdateStatus
 import io.github.sadashi.narou.reader.core.model.NovelDetail
@@ -34,6 +36,7 @@ class NovelRepositoryImplTest {
             novelDao = novelDao,
             episodeDao = episodeDao,
             networkMonitor = FakeNetworkMonitor(online = true, wifi = true),
+            offlineModeProvider = FakeOfflineModeProvider(offline = false),
         )
 
         novelDao.upsertNovel(
@@ -105,6 +108,7 @@ class NovelRepositoryImplTest {
             novelDao = novelDao,
             episodeDao = episodeDao,
             networkMonitor = FakeNetworkMonitor(online = true, wifi = true),
+            offlineModeProvider = FakeOfflineModeProvider(offline = false),
         )
 
         novelDao.upsertNovel(
@@ -148,6 +152,92 @@ class NovelRepositoryImplTest {
         assertEquals(listOf("DB本文"), ep.bodyParagraphs)
         assertEquals(EpisodeUpdateStatus.HAS_UPDATE, ep.updateStatus)
         assertTrue(ep.hasNext)
+    }
+
+    @Test
+    fun `offline mode performs zero network calls across all repository operations`() = runTest {
+        val novelDao = FakeNovelDao()
+        val episodeDao = FakeEpisodeDao()
+        val network = StrictNoNetworkDataSource()
+        val repo = NovelRepositoryImpl(
+            networkDataSource = network,
+            novelDao = novelDao,
+            episodeDao = episodeDao,
+            networkMonitor = FakeNetworkMonitor(online = true, wifi = true),
+            offlineModeProvider = FakeOfflineModeProvider(offline = true),
+        )
+
+        novelDao.upsertNovel(
+            NovelEntity(
+                ncode = "n1000aa",
+                title = "オフライン作品",
+                author = "作者",
+                genre = "ファンタジー",
+                novelType = NovelType.SERIALIZED,
+                lastUpdatedAt = "2026/11/20 10:00",
+                isCompleted = false,
+                synopsis = "あらすじ",
+                globalPoint = 10,
+                episodeCount = 3,
+                bookmarkedAt = 1L,
+                lastViewedAt = 10L,
+            ),
+        )
+        episodeDao.upsertEpisode(
+            DownloadedEpisodeEntity("n1000aa", 1, "第1話", null, "保存済み本文", "", "", "2026/11/19 10:00", 1L),
+        )
+
+        val detail = repo.getNovelDetail("n1000aa")
+        assertEquals("オフライン作品", detail.title)
+        assertEquals(1, detail.episodes.size)
+
+        val ep1 = repo.getEpisode("n1000aa", 1)
+        assertTrue(ep1.isFromDatabase)
+        assertEquals(EpisodeUpdateStatus.OFFLINE_UNCHECKED, ep1.updateStatus)
+        assertEquals(listOf("保存済み本文"), ep1.bodyParagraphs)
+
+        assertTrue(runCatching { repo.searchNovels("転生") }.exceptionOrNull() is AppError.Offline)
+        assertTrue(runCatching { repo.getNovelDetail("n9999zz") }.exceptionOrNull() is AppError.Offline)
+        assertTrue(runCatching { repo.getEpisode("n1000aa", 2) }.exceptionOrNull() is AppError.Offline)
+        assertTrue(runCatching { repo.downloadEpisodes("n1000aa", listOf(2)).toList() }.exceptionOrNull() is AppError.Offline)
+        assertTrue(runCatching { repo.updateEpisodeFromWeb("n1000aa", 1) }.exceptionOrNull() is AppError.Offline)
+        assertTrue(runCatching { repo.refreshAllDownloadedNovels().toList() }.exceptionOrNull() is AppError.Offline)
+        assertEquals(0, network.callCount)
+    }
+}
+
+private class FakeOfflineModeProvider(
+    private val offline: Boolean,
+) : OfflineModeProvider {
+    override suspend fun isOfflineMode(): Boolean = offline
+    override fun isOfflineModeBlocking(): Boolean = offline
+}
+
+private class StrictNoNetworkDataSource : NarouNetworkDataSource {
+    var callCount = 0
+
+    override suspend fun searchNovels(query: String, start: Int, limit: Int): SearchResult {
+        callCount++
+        error("Network must not be called in offline mode")
+    }
+
+    override suspend fun fetchNovelSummary(ncode: String): NovelSummary? {
+        callCount++
+        error("Network must not be called in offline mode")
+    }
+
+    override suspend fun fetchNovelDetail(ncode: String): NovelDetail {
+        callCount++
+        error("Network must not be called in offline mode")
+    }
+
+    override suspend fun fetchEpisodeContent(
+        ncode: String,
+        episodeNumber: Int,
+        novelType: NovelType,
+    ): ParsedEpisodeContent {
+        callCount++
+        error("Network must not be called in offline mode")
     }
 }
 

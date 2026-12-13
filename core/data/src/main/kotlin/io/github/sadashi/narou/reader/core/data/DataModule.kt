@@ -8,6 +8,7 @@ import dagger.hilt.components.SingletonComponent
 import io.github.sadashi.narou.reader.core.common.ApplicationScope
 import io.github.sadashi.narou.reader.core.common.DispatcherProvider
 import io.github.sadashi.narou.reader.core.common.NetworkMonitor
+import io.github.sadashi.narou.reader.core.common.OfflineModeProvider
 import io.github.sadashi.narou.reader.usecase.repository.BookmarkRepository
 import io.github.sadashi.narou.reader.usecase.repository.NovelRepository
 import io.github.sadashi.narou.reader.usecase.repository.SettingsRepository
@@ -25,6 +26,10 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindNetworkMonitor(impl: ConnectivityNetworkMonitor): NetworkMonitor
+
+    @Binds
+    @Singleton
+    abstract fun bindOfflineModeProvider(impl: DataStoreOfflineModeProvider): OfflineModeProvider
 
     @Binds
     @Singleton

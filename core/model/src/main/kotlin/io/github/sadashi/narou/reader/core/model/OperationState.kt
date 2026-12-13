@@ -18,6 +18,9 @@ sealed class AppError(override val message: String, override val cause: Throwabl
     class Network(message: String = "通信エラーが発生しました", cause: Throwable? = null) :
         AppError(message, cause)
 
+    class Offline(message: String = "オフラインモードがONのため通信できません", cause: Throwable? = null) :
+        AppError(message, cause)
+
     class Parse(message: String = "データの解析に失敗しました", cause: Throwable? = null) :
         AppError(message, cause)
 

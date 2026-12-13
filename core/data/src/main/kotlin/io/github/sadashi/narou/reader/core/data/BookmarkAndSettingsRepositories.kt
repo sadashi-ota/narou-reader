@@ -113,6 +113,12 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setReadingMode(mode: ReadingMode) {
         preferencesDataSource.setReadingMode(mode)
     }
+
+    override fun observeOfflineMode(): Flow<Boolean> = preferencesDataSource.isOfflineMode
+
+    override suspend fun setOfflineMode(enabled: Boolean) {
+        preferencesDataSource.setOfflineMode(enabled)
+    }
 }
 
 internal fun NovelEntity.toSummary(): NovelSummary = NovelSummary(

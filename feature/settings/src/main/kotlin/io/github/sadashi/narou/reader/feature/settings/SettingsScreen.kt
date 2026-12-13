@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -16,6 +18,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +44,7 @@ fun SettingsRoute(
         uiState = uiState,
         appVersion = appVersion,
         onReadingModeSelected = viewModel::onReadingModeSelected,
+        onOfflineModeChanged = viewModel::onOfflineModeChanged,
         onRefreshClicked = viewModel::onRefreshClicked,
         onConfirmNonWifiRefresh = viewModel::onConfirmNonWifiRefresh,
         onDismissWifiDialog = viewModel::onDismissWifiDialog,
@@ -55,6 +59,7 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     appVersion: String,
     onReadingModeSelected: (ReadingMode) -> Unit,
+    onOfflineModeChanged: (Boolean) -> Unit,
     onRefreshClicked: () -> Unit,
     onConfirmNonWifiRefresh: () -> Unit,
     onDismissWifiDialog: () -> Unit,
@@ -86,6 +91,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(innerPadding),
         ) {
             Text(
@@ -128,10 +134,30 @@ fun SettingsScreen(
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             ListItem(
+                headlineContent = { Text("オフラインモード") },
+                supportingContent = {
+                    Text("ONの時は通信を一切行いません")
+                },
+                trailingContent = {
+                    Switch(
+                        checked = uiState.isOfflineMode,
+                        onCheckedChange = onOfflineModeChanged,
+                    )
+                },
+                modifier = Modifier.clickable {
+                    onOfflineModeChanged(!uiState.isOfflineMode)
+                },
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            ListItem(
                 headlineContent = { Text("ダウンロード情報更新") },
                 supportingContent = {
                     val progress = uiState.refreshProgress
-                    if (uiState.isRefreshing && progress != null && progress.totalNovels > 0) {
+                    if (uiState.isOfflineMode) {
+                        Text("オフラインモードがONのため更新できません")
+                    } else if (uiState.isRefreshing && progress != null && progress.totalNovels > 0) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 "更新チェック中: ${progress.completedNovels} / ${progress.totalNovels} " +
@@ -150,7 +176,7 @@ fun SettingsScreen(
                         Text("タップしてダウンロード済み小説の最新状態を確認・更新します")
                     }
                 },
-                modifier = Modifier.clickable(enabled = !uiState.isRefreshing) {
+                modifier = Modifier.clickable(enabled = !uiState.isRefreshing && !uiState.isOfflineMode) {
                     onRefreshClicked()
                 },
             )
